@@ -3,288 +3,339 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AntiGaspi Chile</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 body {
   margin: 0;
   font-family: Arial, sans-serif;
-  background: #eef5ec;
-  color: #16452e;
-  text-align: center;
+  background: #edf5ec;
+  color: #174b36;
 }
 header {
-  background: #157a43;
+  background: #16743e;
   color: white;
-  padding: 25px;
-  font-size: 28px;
+  padding: 25px 10px;
+  text-align: center;
+  font-size: 27px;
   font-weight: bold;
 }
 main {
-  padding: 25px;
   max-width: 600px;
   margin: auto;
+  padding: 25px;
+  text-align: center;
 }
+h1 { font-size: 30px; }
 button {
-  background: #157a43;
-  color: white;
+  width: 100%;
+  padding: 16px;
+  margin: 7px 0;
   border: none;
   border-radius: 12px;
-  padding: 18px;
-  width: 100%;
-  margin: 8px 0;
+  background: #16743e;
+  color: white;
   font-size: 18px;
+  cursor: pointer;
 }
-footer {
-  padding: 25px;
-  color: #68786e;
-}
-#estado {
-  font-size: 14px;
-  padding: 15px;
-}
-.oferta {
-  background: white;
-  border-radius: 15px;
-  padding: 20px;
-  margin: 15px 0;
-  text-align: left;
-  box-shadow: 0 3px 10px #00000015;
-}
-.oferta img {
+button:disabled { opacity: 0.6; }
+input, select {
   width: 100%;
+  padding: 15px;
+  margin: 8px 0;
+  border: 1px solid #ccc;
   border-radius: 10px;
-  max-height: 220px;
-  object-fit: cover;
+  font-size: 16px;
 }
-.precio {
-  color: #157a43;
-  font-size: 26px;
+.card {
+  background: white;
+  padding: 20px;
+  margin: 18px 0;
+  border-radius: 16px;
+  text-align: left;
+  box-shadow: 0 4px 12px #00000010;
+}
+.price {
+  color: #16743e;
+  font-size: 27px;
   font-weight: bold;
 }
-.anterior {
-  text-decoration: line-through;
+.old {
   color: gray;
+  text-decoration: line-through;
+}
+footer {
+  text-align: center;
+  padding: 30px;
+  color: #718078;
+}
+#message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>
 </head>
+
 <body>
 
 <header>🌱 AntiGaspi Chile</header>
 
 <main>
 
-<section id="inicio">
+<section id="home">
+  <h1>Salva comida, ahorra dinero</h1>
+  <p>Descubre alimentos a precios increíbles y ayuda a reducir el desperdicio.</p>
 
-<h1>Salva comida, ahorra dinero</h1>
-
-<p>Descubre alimentos a precios increíbles y ayuda a reducir el desperdicio.</p>
-
-<button onclick="cargarOfertas()">
-Explorar ofertas
-</button>
-
-<button onclick="proximamente()">
-Crear cuenta
-</button>
-
-<button onclick="proximamente()">
-Iniciar sesión
-</button>
-
-<button onclick="proximamente()">
-Soy comerciante
-</button>
-
-<p id="estado">Conectando...</p>
-
+  <button onclick="loadOffers()">Explorar ofertas</button>
+  <button onclick="openSignup('customer')">Crear cuenta</button>
+  <button onclick="show('login')">Iniciar sesión</button>
+  <button onclick="openSignup('merchant')">Soy comerciante</button>
+  <button id="accountButton" hidden onclick="account()">Mi cuenta</button>
 </section>
 
-<section id="pantallaOfertas" hidden>
-
-<button onclick="volver()">
-← Volver al inicio
-</button>
-
-<h2>Ofertas disponibles</h2>
-
-<div id="listaOfertas"></div>
-
+<section id="offers" hidden>
+  <button onclick="show('home')">← Volver al inicio</button>
+  <h2>Ofertas disponibles</h2>
+  <div id="offerList"></div>
 </section>
+
+<section id="signup" hidden>
+  <button onclick="show('home')">← Volver al inicio</button>
+  <h2>Crear cuenta</h2>
+
+  <form id="signupForm">
+    <input id="fullName" placeholder="Nombre completo" required>
+    <input id="signupEmail" type="email" placeholder="Correo electrónico" required>
+    <input id="signupPassword" type="password" minlength="8" placeholder="Contraseña (mínimo 8 caracteres)" required>
+
+    <select id="role">
+      <option value="customer">Cliente</option>
+      <option value="merchant">Comerciante</option>
+    </select>
+
+    <button type="submit">Registrarme</button>
+  </form>
+</section>
+
+<section id="login" hidden>
+  <button onclick="show('home')">← Volver al inicio</button>
+  <h2>Iniciar sesión</h2>
+
+  <form id="loginForm">
+    <input id="loginEmail" type="email" placeholder="Correo electrónico" required>
+    <input id="loginPassword" type="password" placeholder="Contraseña" required>
+    <button type="submit">Entrar</button>
+  </form>
+</section>
+
+<section id="dashboard" hidden>
+  <h2>Mi cuenta</h2>
+  <div id="profile"></div>
+  <button onclick="loadOffers()">Explorar ofertas</button>
+  <button onclick="show('home')">Volver al inicio</button>
+  <button onclick="logout()">Cerrar sesión</button>
+</section>
+
+<p id="message" role="status"></p>
 
 </main>
 
 <footer>AntiGaspi Chile © 2026</footer>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 <script>
-
 const db = window.supabase.createClient(
   'https://umubnryqnnsdifmhyjxu.supabase.co',
   'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB'
 );
 
-function proximamente() {
-  alert('Disponible próximamente');
+const el = id => document.getElementById(id);
+
+function message(text) {
+  el('message').textContent = text;
 }
 
-async function conectar() {
-  const estado = document.getElementById('estado');
+function show(page) {
+  document.querySelectorAll('main section').forEach(s => {
+    s.hidden = s.id !== page;
+  });
+  message('');
+}
 
-  try {
-    const { error } = await db
-      .from('offers')
-      .select('id')
-      .limit(1);
+function openSignup(role) {
+  show('signup');
+  el('role').value = role;
+}
 
-    if (error) throw error;
+function addText(parent, tag, text, cls) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  parent.appendChild(node);
+}
 
-    estado.textContent =
-      '✅ Conectado a Supabase';
+function money(value) {
+  return '$' + Number(value).toLocaleString('es-CL');
+}
 
-  } catch (error) {
-    estado.textContent =
-      '❌ Error: ' + error.message;
+function date(value) {
+  return new Date(value).toLocaleString('es-CL', {
+    timeZone: 'America/Santiago'
+  });
+}
+
+async function loadOffers() {
+  show('offers');
+  const list = el('offerList');
+  list.textContent = 'Cargando ofertas...';
+
+  const { data, error } = await db
+    .from('offers')
+    .select('title,description,original_price,sale_price,quantity,pickup_start,pickup_end')
+    .eq('is_active', true)
+    .gt('quantity', 0)
+    .gt('pickup_end', new Date().toISOString());
+
+  list.textContent = '';
+
+  if (error) {
+    list.textContent = error.message;
+    return;
   }
+
+  if (!data.length) {
+    list.textContent = 'No hay ofertas disponibles.';
+    return;
+  }
+
+  data.forEach(offer => {
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    addText(card, 'h2', offer.title);
+    addText(card, 'p', offer.description || '');
+    addText(card, 'p', money(offer.original_price), 'old');
+    addText(card, 'p', money(offer.sale_price), 'price');
+    addText(card, 'p', 'Disponibles: ' + offer.quantity);
+    addText(card, 'p', 'Retiro desde: ' + date(offer.pickup_start));
+    addText(card, 'p', 'Retiro hasta: ' + date(offer.pickup_end));
+
+    list.appendChild(card);
+  });
 }
 
-function precio(valor) {
-  return new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: 'CLP'
-  }).format(valor);
-}
-
-function hora(valor) {
-  return new Date(valor).toLocaleString(
-    'es-CL',
-    { timeZone: 'America/Santiago' }
-  );
-}
-
-function agregar(padre, etiqueta, texto, clase) {
-  const elemento = document.createElement(etiqueta);
-  elemento.textContent = texto;
-  if (clase) elemento.className = clase;
-  padre.appendChild(elemento);
-  return elemento;
-}
-
-async function cargarOfertas() {
-
-  document.getElementById('inicio').hidden = true;
-
-  document.getElementById(
-    'pantallaOfertas'
-  ).hidden = false;
-
-  const lista = document.getElementById(
-    'listaOfertas'
-  );
-
-  lista.textContent = 'Cargando ofertas...';
+el('signupForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const button = e.target.querySelector('button');
+  button.disabled = true;
+  message('Creando cuenta...');
 
   try {
-
-    const { data, error } = await db
-      .from('offers')
-      .select('id,title,description,original_price,sale_price,quantity,image_url,pickup_start,pickup_end')
-      .eq('is_active', true)
-      .gt('quantity', 0)
-      .gt('pickup_end', new Date().toISOString())
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    lista.textContent = '';
-
-    if (!data || data.length === 0) {
-      lista.textContent =
-        'No hay ofertas disponibles por el momento.';
-      return;
-    }
-
-    data.forEach(oferta => {
-
-      const tarjeta = document.createElement('div');
-      tarjeta.className = 'oferta';
-
-      if (oferta.image_url) {
-        try {
-          const url = new URL(oferta.image_url);
-
-          if (url.protocol === 'https:') {
-            const img = document.createElement('img');
-            img.src = url.href;
-            img.alt = oferta.title;
-            img.loading = 'lazy';
-            img.onerror = () => img.remove();
-            tarjeta.appendChild(img);
-          }
-        } catch {}
+    const { data, error } = await db.auth.signUp({
+      email: el('signupEmail').value.trim(),
+      password: el('signupPassword').value,
+      options: {
+        emailRedirectTo: location.origin + location.pathname,
+        data: {
+          full_name: el('fullName').value.trim(),
+          role: el('role').value
+        }
       }
-
-      agregar(tarjeta, 'h2', oferta.title);
-
-      agregar(
-        tarjeta, 'p',
-        oferta.description || ''
-      );
-
-      agregar(
-        tarjeta, 'p',
-        precio(oferta.original_price),
-        'anterior'
-      );
-
-      agregar(
-        tarjeta, 'p',
-        precio(oferta.sale_price),
-        'precio'
-      );
-
-      agregar(
-        tarjeta, 'p',
-        'Disponibles: ' + oferta.quantity
-      );
-
-      agregar(
-        tarjeta, 'p',
-        'Retiro desde: ' + hora(oferta.pickup_start)
-      );
-
-      agregar(
-        tarjeta, 'p',
-        'Retiro hasta: ' + hora(oferta.pickup_end)
-      );
-
-      lista.appendChild(tarjeta);
-
     });
 
+    if (error) throw error;
+
+    el('signupForm').reset();
+
+    if (data.session) {
+      await account();
+    } else {
+      message('Revisa tu correo electrónico para confirmar tu cuenta.');
+    }
   } catch (error) {
-    lista.textContent =
-      'Error: ' + error.message;
+    message('Error: ' + error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+el('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const button = e.target.querySelector('button');
+  button.disabled = true;
+  message('Conectando...');
+
+  try {
+    const { error } = await db.auth.signInWithPassword({
+      email: el('loginEmail').value.trim(),
+      password: el('loginPassword').value
+    });
+
+    if (error) throw error;
+
+    el('loginForm').reset();
+    await account();
+  } catch (error) {
+    message('Error: ' + error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function account() {
+  const { data: { user }, error: authError } = await db.auth.getUser();
+
+  if (authError || !user) {
+    show('login');
+    return;
+  }
+
+  show('dashboard');
+
+  const profile = el('profile');
+  profile.textContent = 'Cargando perfil...';
+
+  const { data, error } = await db
+    .from('profiles')
+    .select('full_name,role')
+    .eq('id', user.id)
+    .single();
+
+  profile.textContent = '';
+
+  if (error) {
+    message('Error de perfil: ' + error.message);
+    return;
+  }
+
+  addText(profile, 'h3', 'Hola, ' + (data.full_name || ''));
+  addText(profile, 'p', user.email);
+  addText(profile, 'p', data.role === 'merchant' ? 'Cuenta comerciante' : 'Cuenta cliente');
+
+  if (data.role === 'merchant') {
+    addText(profile, 'p', 'La gestión de comercios estará disponible próximamente.');
   }
 }
 
-function volver() {
+async function logout() {
+  const { error } = await db.auth.signOut();
 
-  document.getElementById(
-    'pantallaOfertas'
-  ).hidden = true;
+  if (error) {
+    message(error.message);
+    return;
+  }
 
-  document.getElementById(
-    'inicio'
-  ).hidden = false;
+  el('profile').textContent = '';
+  show('home');
+  message('Sesión cerrada.');
 }
 
-conectar();
-
+db.auth.onAuthStateChange((event, session) => {
+  el('accountButton').hidden = !session;
+});
 </script>
 
 </body>
