@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -8,47 +9,88 @@
 body {
   margin: 0;
   font-family: Arial, sans-serif;
-  background: #f0f8f2;
+  background: #eef5ec;
+  color: #16452e;
   text-align: center;
-  color: #183d28;
 }
 header {
-  background: #16834b;
+  background: #157a43;
   color: white;
   padding: 25px;
   font-size: 28px;
   font-weight: bold;
 }
 main {
-  padding: 30px 20px;
+  padding: 30px;
 }
 button {
-  background: #16834b;
+  background: #157a43;
   color: white;
   border: none;
-  padding: 16px;
   border-radius: 12px;
+  padding: 18px;
   width: 100%;
-  max-width: 350px;
-  margin: 8px;
-  font-size: 17px;
+  margin: 8px 0;
+  font-size: 18px;
 }
 footer {
   padding: 25px;
-  color: #607568;
+  color: #68786e;
+}
+#estado {
+  font-size: 14px;
+  padding: 15px;
 }
 </style>
 </head>
 <body>
+
 <header>🌱 AntiGaspi Chile</header>
+
 <main>
 <h1>Salva comida, ahorra dinero</h1>
+
 <p>Descubre alimentos a precios increíbles y ayuda a reducir el desperdicio.</p>
+
 <button>Explorar ofertas</button>
 <button>Crear cuenta</button>
 <button>Iniciar sesión</button>
 <button>Soy comerciante</button>
+
+<p id="estado">Conectando...</p>
 </main>
+
 <footer>AntiGaspi Chile © 2026</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+async function conectar() {
+  const estado = document.getElementById('estado');
+
+  try {
+    const db = window.supabase.createClient(
+      'https://umubnryqnnsdifmhyjxu.supabase.co',
+      'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB'
+    );
+
+    const { error } = await db
+      .from('offers')
+      .select('*')
+      .limit(1);
+
+    if (error) throw error;
+
+    estado.textContent =
+      '✅ Conectado a Supabase';
+  } catch (error) {
+    estado.textContent =
+      '❌ Error: ' + error.message;
+  }
+}
+
+conectar();
+</script>
+
 </body>
 </html>
