@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AntiGaspi Chile</title>
 <style>
+* {
+  box-sizing: border-box;
+}
 body {
   margin: 0;
   font-family: Arial, sans-serif;
@@ -21,7 +24,9 @@ header {
   font-weight: bold;
 }
 main {
-  padding: 30px;
+  padding: 25px;
+  max-width: 600px;
+  margin: auto;
 }
 button {
   background: #157a43;
@@ -41,6 +46,29 @@ footer {
   font-size: 14px;
   padding: 15px;
 }
+.oferta {
+  background: white;
+  border-radius: 15px;
+  padding: 20px;
+  margin: 15px 0;
+  text-align: left;
+  box-shadow: 0 3px 10px #00000015;
+}
+.oferta img {
+  width: 100%;
+  border-radius: 10px;
+  max-height: 220px;
+  object-fit: cover;
+}
+.precio {
+  color: #157a43;
+  font-size: 26px;
+  font-weight: bold;
+}
+.anterior {
+  text-decoration: line-through;
+  color: gray;
+}
 </style>
 </head>
 <body>
@@ -48,16 +76,45 @@ footer {
 <header>🌱 AntiGaspi Chile</header>
 
 <main>
+
+<section id="inicio">
+
 <h1>Salva comida, ahorra dinero</h1>
 
 <p>Descubre alimentos a precios increíbles y ayuda a reducir el desperdicio.</p>
 
-<button>Explorar ofertas</button>
-<button>Crear cuenta</button>
-<button>Iniciar sesión</button>
-<button>Soy comerciante</button>
+<button onclick="cargarOfertas()">
+Explorar ofertas
+</button>
+
+<button onclick="proximamente()">
+Crear cuenta
+</button>
+
+<button onclick="proximamente()">
+Iniciar sesión
+</button>
+
+<button onclick="proximamente()">
+Soy comerciante
+</button>
 
 <p id="estado">Conectando...</p>
+
+</section>
+
+<section id="pantallaOfertas" hidden>
+
+<button onclick="volver()">
+← Volver al inicio
+</button>
+
+<h2>Ofertas disponibles</h2>
+
+<div id="listaOfertas"></div>
+
+</section>
+
 </main>
 
 <footer>AntiGaspi Chile © 2026</footer>
@@ -65,31 +122,169 @@ footer {
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
+
+const db = window.supabase.createClient(
+  'https://umubnryqnnsdifmhyjxu.supabase.co',
+  'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB'
+);
+
+function proximamente() {
+  alert('Disponible próximamente');
+}
+
 async function conectar() {
   const estado = document.getElementById('estado');
 
   try {
-    const db = window.supabase.createClient(
-      'https://umubnryqnnsdifmhyjxu.supabase.co',
-      'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB'
-    );
-
     const { error } = await db
       .from('offers')
-      .select('*')
+      .select('id')
       .limit(1);
 
     if (error) throw error;
 
     estado.textContent =
       '✅ Conectado a Supabase';
+
   } catch (error) {
     estado.textContent =
       '❌ Error: ' + error.message;
   }
 }
 
+function precio(valor) {
+  return new Intl.NumberFormat('es-CL', {
+    style: 'currency',
+    currency: 'CLP'
+  }).format(valor);
+}
+
+function hora(valor) {
+  return new Date(valor).toLocaleString(
+    'es-CL',
+    { timeZone: 'America/Santiago' }
+  );
+}
+
+function agregar(padre, etiqueta, texto, clase) {
+  const elemento = document.createElement(etiqueta);
+  elemento.textContent = texto;
+  if (clase) elemento.className = clase;
+  padre.appendChild(elemento);
+  return elemento;
+}
+
+async function cargarOfertas() {
+
+  document.getElementById('inicio').hidden = true;
+
+  document.getElementById(
+    'pantallaOfertas'
+  ).hidden = false;
+
+  const lista = document.getElementById(
+    'listaOfertas'
+  );
+
+  lista.textContent = 'Cargando ofertas...';
+
+  try {
+
+    const { data, error } = await db
+      .from('offers')
+      .select('id,title,description,original_price,sale_price,quantity,image_url,pickup_start,pickup_end')
+      .eq('is_active', true)
+      .gt('quantity', 0)
+      .gt('pickup_end', new Date().toISOString())
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    lista.textContent = '';
+
+    if (!data || data.length === 0) {
+      lista.textContent =
+        'No hay ofertas disponibles por el momento.';
+      return;
+    }
+
+    data.forEach(oferta => {
+
+      const tarjeta = document.createElement('div');
+      tarjeta.className = 'oferta';
+
+      if (oferta.image_url) {
+        try {
+          const url = new URL(oferta.image_url);
+
+          if (url.protocol === 'https:') {
+            const img = document.createElement('img');
+            img.src = url.href;
+            img.alt = oferta.title;
+            img.loading = 'lazy';
+            img.onerror = () => img.remove();
+            tarjeta.appendChild(img);
+          }
+        } catch {}
+      }
+
+      agregar(tarjeta, 'h2', oferta.title);
+
+      agregar(
+        tarjeta, 'p',
+        oferta.description || ''
+      );
+
+      agregar(
+        tarjeta, 'p',
+        precio(oferta.original_price),
+        'anterior'
+      );
+
+      agregar(
+        tarjeta, 'p',
+        precio(oferta.sale_price),
+        'precio'
+      );
+
+      agregar(
+        tarjeta, 'p',
+        'Disponibles: ' + oferta.quantity
+      );
+
+      agregar(
+        tarjeta, 'p',
+        'Retiro desde: ' + hora(oferta.pickup_start)
+      );
+
+      agregar(
+        tarjeta, 'p',
+        'Retiro hasta: ' + hora(oferta.pickup_end)
+      );
+
+      lista.appendChild(tarjeta);
+
+    });
+
+  } catch (error) {
+    lista.textContent =
+      'Error: ' + error.message;
+  }
+}
+
+function volver() {
+
+  document.getElementById(
+    'pantallaOfertas'
+  ).hidden = true;
+
+  document.getElementById(
+    'inicio'
+  ).hidden = false;
+}
+
 conectar();
+
 </script>
 
 </body>
