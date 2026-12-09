@@ -5,687 +5,618 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AntiGaspi Chile</title>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 <style>
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  font-family: Arial, sans-serif;
-  background: #edf5ec;
-  color: #174b36;
-}
-header {
-  background: #16743e;
-  color: white;
-  padding: 25px 10px;
-  text-align: center;
-  font-size: 27px;
-  font-weight: bold;
-}
-main {
-  max-width: 600px;
-  margin: auto;
-  padding: 25px;
-  text-align: center;
-}
-h1 { font-size: 30px; }
-button {
-  width: 100%;
-  padding: 16px;
-  margin: 7px 0;
-  border: none;
-  border-radius: 12px;
-  background: #16743e;
-  color: white;
-  font-size: 18px;
-  cursor: pointer;
-}
-button:disabled { opacity: 0.6; }
-input, select {
-  width: 100%;
-  padding: 15px;
-  margin: 8px 0;
-  border: 1px solid #ccc;
-  border-radius: 10px;
-  font-size: 16px;
-}
-.card {
-  background: white;
-  padding: 20px;
-  margin: 18px 0;
-  border-radius: 16px;
-  text-align: left;
-  box-shadow: 0 4px 12px #00000010;
-  overflow-wrap: anywhere;
-}
-.price {
-  color: #16743e;
-  font-size: 27px;
-  font-weight: bold;
-}
-.old {
-  color: gray;
-  text-decoration: line-through;
-}
-.total {
-  font-size: 20px;
-  font-weight: bold;
-  color: #16743e;
-}
-.status {
-  display: inline-block;
-  padding: 9px 13px;
-  border-radius: 8px;
-  background: #edf0ed;
-  font-weight: bold;
-}
-.pending {
-  background: #fff0cc;
-  color: #805600;
-}
-.paid {
-  background: #d9f4df;
-  color: #16743e;
-}
-.cancelled, .expired {
-  background: #fce4e4;
-  color: #a52a2a;
-}
-footer {
-  text-align: center;
-  padding: 30px;
-  color: #718078;
-}
-#message {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-weight: bold;
-}
-[hidden] {
-  display: none !important;
-}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#edf5ec;color:#174b36}
+header{background:#16743e;color:white;padding:25px;text-align:center;font-size:27px;font-weight:bold}
+main{max-width:600px;margin:auto;padding:25px;text-align:center}
+button{width:100%;padding:16px;margin:7px 0;border:0;border-radius:12px;background:#16743e;color:white;font-size:18px;cursor:pointer}
+button:disabled{opacity:.5}
+input,select,textarea{width:100%;padding:15px;margin:8px 0;border:1px solid #ccc;border-radius:10px;font-size:16px}
+.card{background:white;padding:20px;margin:18px 0;border-radius:16px;text-align:left;overflow-wrap:anywhere;box-shadow:0 4px 12px #00000010}
+.price{color:#16743e;font-size:27px;font-weight:bold}
+.old{color:gray;text-decoration:line-through}
+.status{display:inline-block;background:#e0eee0;padding:9px;border-radius:8px;font-weight:bold}
+footer{text-align:center;padding:30px;color:#718078}
+#message{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:bold}
+[hidden]{display:none!important}
+label{display:block;text-align:left;margin-top:10px}
 </style>
 </head>
-
 <body>
-
 <header>🌱 AntiGaspi Chile</header>
-
 <main>
 
 <section id="home">
-  <h1>Salva comida, ahorra dinero</h1>
-  <p>Descubre alimentos a precios increíbles y ayuda a reducir el desperdicio.</p>
-
-  <button onclick="loadOffers()">Explorar ofertas</button>
-  <button onclick="openSignup('customer')">Crear cuenta</button>
-  <button onclick="show('login')">Iniciar sesión</button>
-  <button onclick="openSignup('merchant')">Soy comerciante</button>
-  <button id="accountButton" hidden onclick="account()">Mi cuenta</button>
-</section>
-
-<section id="offers" hidden>
-  <button onclick="show('home')">← Volver al inicio</button>
-  <h2>Ofertas disponibles</h2>
-  <div id="offerList"></div>
+<h1>Salva comida, ahorra dinero</h1>
+<p>Descubre alimentos a precios increíbles y ayuda a reducir el desperdicio.</p>
+<button onclick="loadOffers()">Explorar ofertas</button>
+<button onclick="openSignup('customer')">Crear cuenta</button>
+<button onclick="show('login')">Iniciar sesión</button>
+<button onclick="openSignup('merchant')">Soy comerciante</button>
+<button id="accountButton" hidden onclick="account()">Mi cuenta</button>
 </section>
 
 <section id="signup" hidden>
-  <button onclick="show('home')">← Volver al inicio</button>
-  <h2>Crear cuenta</h2>
-
-  <form id="signupForm">
-    <input id="fullName" placeholder="Nombre completo" required>
-    <input id="signupEmail" type="email" placeholder="Correo electrónico" required>
-    <input id="signupPassword" type="password" minlength="8" placeholder="Contraseña (mínimo 8 caracteres)" required>
-
-    <select id="role">
-      <option value="customer">Cliente</option>
-      <option value="merchant">Comerciante</option>
-    </select>
-
-    <button type="submit">Registrarme</button>
-  </form>
+<button onclick="show('home')">← Volver al inicio</button>
+<h2>Crear cuenta</h2>
+<form id="signupForm">
+<input id="fullName" placeholder="Nombre completo" required>
+<input id="signupEmail" type="email" placeholder="Correo electrónico" required>
+<input id="signupPassword" type="password" minlength="8" placeholder="Contraseña" required>
+<select id="role">
+<option value="customer">Cliente</option>
+<option value="merchant">Comerciante</option>
+</select>
+<button>Registrarme</button>
+</form>
 </section>
 
 <section id="login" hidden>
-  <button onclick="show('home')">← Volver al inicio</button>
-  <h2>Iniciar sesión</h2>
-
-  <form id="loginForm">
-    <input id="loginEmail" type="email" placeholder="Correo electrónico" required>
-    <input id="loginPassword" type="password" placeholder="Contraseña" required>
-    <button type="submit">Entrar</button>
-  </form>
+<button onclick="show('home')">← Volver al inicio</button>
+<h2>Iniciar sesión</h2>
+<form id="loginForm">
+<input id="loginEmail" type="email" placeholder="Correo electrónico" required>
+<input id="loginPassword" type="password" placeholder="Contraseña" required>
+<button>Entrar</button>
+</form>
 </section>
 
 <section id="dashboard" hidden>
-  <h2>Mi cuenta</h2>
-  <div id="profile"></div>
+<h2>Mi cuenta</h2>
+<div id="profile"></div>
+<button onclick="loadOffers()">Explorar ofertas</button>
+<button onclick="loadOrders()">📦 Mis pedidos</button>
+<button onclick="show('home')">Volver al inicio</button>
+<button onclick="logout()">Cerrar sesión</button>
+</section>
 
-  <button onclick="loadOffers()">Explorar ofertas</button>
-  <button id="ordersButton" hidden onclick="loadOrders()">📦 Mis pedidos</button>
-  <button onclick="show('home')">Volver al inicio</button>
-  <button onclick="logout()">Cerrar sesión</button>
+<section id="merchant" hidden>
+<h2>🏪 Panel del comerciante</h2>
+<div id="merchantProfile"></div>
+<button onclick="loadBusinesses()">🏪 Mi comercio</button>
+<button onclick="openOfferForm()">➕ Publicar oferta</button>
+<button onclick="merchantOffers()">📦 Mis ofertas</button>
+<button onclick="merchantOrders(false)">📋 Pedidos recibidos</button>
+<button onclick="merchantOrders(true)">💰 Mis ventas</button>
+<button onclick="show('home')">Volver al inicio</button>
+<button onclick="logout()">Cerrar sesión</button>
+</section>
+
+<section id="businesses" hidden>
+<button onclick="account()">← Volver a mi cuenta</button>
+<h2>Mis comercios</h2>
+<div id="businessList"></div>
+<h3>Registrar comercio</h3>
+<form id="businessForm">
+<input id="businessName" placeholder="Nombre del comercio" required>
+<textarea id="businessDescription" placeholder="Descripción"></textarea>
+<input id="businessAddress" placeholder="Dirección" required>
+<input id="businessCity" placeholder="Ciudad" required>
+<button>Registrar comercio</button>
+</form>
+</section>
+
+<section id="publish" hidden>
+<button onclick="account()">← Volver a mi cuenta</button>
+<h2>Publicar oferta</h2>
+<form id="offerForm">
+<label>Comercio</label>
+<select id="offerBusiness" required></select>
+<input id="offerTitle" placeholder="Nombre de la oferta" required>
+<textarea id="offerDescription" placeholder="Descripción" required></textarea>
+<input id="originalPrice" type="number" min="1" step="1" placeholder="Precio original" required>
+<input id="salePrice" type="number" min="1" step="1" placeholder="Precio de oferta" required>
+<input id="offerQuantity" type="number" min="1" step="1" placeholder="Cantidad disponible" required>
+<label>Retiro desde (hora local del dispositivo)</label>
+<input id="pickupStart" type="datetime-local" required>
+<label>Retiro hasta (hora local del dispositivo)</label>
+<input id="pickupEnd" type="datetime-local" required>
+<button id="publishButton">Publicar oferta</button>
+</form>
+</section>
+
+<section id="myOffers" hidden>
+<button onclick="account()">← Volver a mi cuenta</button>
+<h2>Mis ofertas</h2>
+<div id="myOfferList"></div>
+</section>
+
+<section id="receivedOrders" hidden>
+<button onclick="account()">← Volver a mi cuenta</button>
+<h2 id="receivedTitle"></h2>
+<div id="receivedList"></div>
+</section>
+
+<section id="offers" hidden>
+<button onclick="show('home')">← Volver al inicio</button>
+<h2>Ofertas disponibles</h2>
+<div id="offerList"></div>
 </section>
 
 <section id="orders" hidden>
-  <h1>📦 Mis pedidos</h1>
-  <p>Consulta tus reservas y su estado.</p>
-
-  <div id="ordersList"></div>
-
-  <button onclick="loadOrders()">Actualizar pedidos</button>
-  <button onclick="account()">← Volver a mi cuenta</button>
+<h2>📦 Mis pedidos</h2>
+<div id="ordersList"></div>
+<button onclick="loadOrders()">Actualizar pedidos</button>
+<button onclick="account()">← Volver a mi cuenta</button>
 </section>
 
 <section id="confirmation" hidden>
-  <h1>✅ Reserva registrada</h1>
-  <p>Tu pedido está pendiente de pago.</p>
-  <div id="orderDetails" class="card"></div>
-  <button onclick="loadOrders()">📦 Mis pedidos</button>
-  <button onclick="loadOffers()">Seguir explorando</button>
-  <button onclick="account()">Mi cuenta</button>
+<h2>✅ Reserva registrada</h2>
+<p>Tu pedido está pendiente de pago.</p>
+<div id="orderDetails" class="card"></div>
+<button onclick="loadOrders()">Mis pedidos</button>
+<button onclick="loadOffers()">Seguir explorando</button>
+<button onclick="account()">Mi cuenta</button>
 </section>
 
 <p id="message" role="status"></p>
-
 </main>
-
 <footer>AntiGaspi Chile © 2026</footer>
 
 <script>
-const db = window.supabase.createClient(
-  'https://umubnryqnnsdifmhyjxu.supabase.co',
-  'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB'
+const db=window.supabase.createClient(
+'https://umubnryqnnsdifmhyjxu.supabase.co',
+'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB'
 );
 
-const el = id => document.getElementById(id);
+const el=id=>document.getElementById(id);
+const val=id=>el(id).value.trim();
 
-function message(text) {
-  el('message').textContent = text;
+function message(t){
+el('message').textContent=t;
 }
 
-function show(page) {
-  document.querySelectorAll('main section').forEach(s => {
-    s.hidden = s.id !== page;
-  });
-  message('');
+function show(page){
+document.querySelectorAll('main section').forEach(s=>{
+s.hidden=s.id!==page;
+});
+message('');
 }
 
-function openSignup(role) {
-  show('signup');
-  el('role').value = role;
+function openSignup(role){
+show('signup');
+el('role').value=role;
 }
 
-function addText(parent, tag, text, cls) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  if (cls) node.className = cls;
-  parent.appendChild(node);
-  return node;
+function text(parent,tag,value,cls){
+const n=document.createElement(tag);
+n.textContent=value;
+if(cls)n.className=cls;
+parent.appendChild(n);
+return n;
 }
 
-function money(value) {
-  return '$' + Number(value).toLocaleString('es-CL');
+function card(parent){
+const n=document.createElement('div');
+n.className='card';
+parent.appendChild(n);
+return n;
 }
 
-function date(value) {
-  return new Date(value).toLocaleString('es-CL', {
-    timeZone: 'America/Santiago'
-  });
+function money(v){
+return '$'+Number(v).toLocaleString('es-CL');
 }
 
-function statusLabel(status) {
-  const labels = {
-    pending: 'Pendiente de pago',
-    paid: 'Pagado',
-    cancelled: 'Cancelado',
-    canceled: 'Cancelado',
-    expired: 'Expirado',
-    completed: 'Completado',
-    collected: 'Retirado'
-  };
-
-  return labels[status] || status || 'Desconocido';
+function date(v){
+return new Date(v).toLocaleString('es-CL',{
+timeZone:'America/Santiago'
+});
 }
 
-async function loadOffers() {
-  show('offers');
-  const list = el('offerList');
-  list.textContent = 'Cargando ofertas...';
-
-  const { data, error } = await db
-    .from('offers')
-    .select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end')
-    .eq('is_active', true)
-    .gt('quantity', 0)
-    .gt('pickup_end', new Date().toISOString());
-
-  list.textContent = '';
-
-  if (error) {
-    list.textContent = error.message;
-    return;
-  }
-
-  if (!data || !data.length) {
-    list.textContent = 'No hay ofertas disponibles.';
-    return;
-  }
-
-  data.forEach(offer => {
-    const card = document.createElement('div');
-    card.className = 'card';
-
-    addText(card, 'h2', offer.title);
-    addText(card, 'p', offer.description || '');
-    addText(card, 'p', money(offer.original_price), 'old');
-    addText(card, 'p', money(offer.sale_price), 'price');
-    addText(card, 'p', 'Disponibles: ' + offer.quantity);
-    addText(card, 'p', 'Retiro desde: ' + date(offer.pickup_start));
-    addText(card, 'p', 'Retiro hasta: ' + date(offer.pickup_end));
-
-    const label = document.createElement('label');
-    label.textContent = 'Cantidad';
-    label.htmlFor = 'qty-' + offer.id;
-    card.appendChild(label);
-
-    const quantity = document.createElement('input');
-    quantity.id = 'qty-' + offer.id;
-    quantity.type = 'number';
-    quantity.min = '1';
-    quantity.max = String(offer.quantity);
-    quantity.step = '1';
-    quantity.value = '1';
-    card.appendChild(quantity);
-
-    const total = addText(
-      card,
-      'p',
-      'Total estimado: ' + money(offer.sale_price),
-      'total'
-    );
-
-    const button = document.createElement('button');
-    button.textContent = 'Reservar ahora';
-
-    quantity.addEventListener('input', () => {
-      const q = Number(quantity.value);
-      const valid = Number.isInteger(q) &&
-        q >= 1 && q <= offer.quantity;
-
-      total.textContent = valid
-        ? 'Total estimado: ' + money(q * offer.sale_price)
-        : 'Cantidad inválida';
-
-      button.disabled = !valid;
-    });
-
-    button.onclick = () => {
-      reserveOffer(offer, quantity, button);
-    };
-
-    card.appendChild(button);
-    list.appendChild(card);
-  });
+function statusLabel(s){
+return ({
+pending:'Pendiente de pago',
+paid:'Pagado',
+cancelled:'Cancelado',
+canceled:'Cancelado',
+expired:'Expirado',
+completed:'Completado',
+collected:'Retirado'
+})[s]||s;
 }
 
-let reservationBusy = false;
-
-async function reserveOffer(offer, input, button) {
-  if (reservationBusy) return;
-
-  const quantity = Number(input.value);
-
-  if (!Number.isInteger(quantity) ||
-      quantity < 1 ||
-      quantity > offer.quantity) {
-    message('Cantidad inválida.');
-    return;
-  }
-
-  reservationBusy = true;
-  button.disabled = true;
-  input.disabled = true;
-
-  try {
-    const { data: { user }, error: authError } =
-      await db.auth.getUser();
-
-    if (authError || !user) {
-      show('login');
-      message('Debes iniciar sesión para reservar.');
-      return;
-    }
-
-    const { data: profile, error: profileError } =
-      await db.from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
-
-    if (profileError) throw profileError;
-
-    if (profile.role !== 'customer') {
-      message('Solo los clientes pueden reservar.');
-      return;
-    }
-
-    const accepted = window.confirm(
-      '¿Confirmar reserva de ' + quantity +
-      ' unidad(es) de ' + offer.title +
-      ' por un total estimado de ' +
-      money(quantity * offer.sale_price) + '?'
-    );
-
-    if (!accepted) return;
-
-    message('Registrando reserva...');
-
-    const { data: orderId, error } = await db.rpc(
-      'reserve_offer',
-      {
-        p_offer_id: offer.id,
-        p_quantity: quantity
-      }
-    );
-
-    if (error) throw error;
-
-    show('confirmation');
-
-    const details = el('orderDetails');
-    details.textContent = '';
-
-    addText(details, 'h3', offer.title);
-    addText(details, 'p', 'Cantidad: ' + quantity);
-    addText(details, 'p',
-      'Número de reserva: ' + orderId);
-    addText(details, 'p',
-      'Estado: Pendiente');
-    addText(details, 'p',
-      'Pago en línea aún no disponible.');
-
-    const { data: order } = await db
-      .from('orders')
-      .select('total_amount')
-      .eq('id', orderId)
-      .single();
-
-    if (order) {
-      addText(details, 'p',
-        'Total: ' + money(order.total_amount),
-        'total');
-    }
-
-  } catch (error) {
-    const errorText = error.message;
-    await loadOffers();
-    message('Error: ' + errorText);
-  } finally {
-    reservationBusy = false;
-    button.disabled = false;
-    input.disabled = false;
-  }
+function result(r){
+if(r.error)throw r.error;
+return r.data;
 }
 
-let ordersRequest = 0;
-
-async function loadOrders() {
-  const request = ++ordersRequest;
-
-  show('orders');
-
-  const list = el('ordersList');
-  list.textContent = 'Cargando pedidos...';
-
-  try {
-    const { data: { user }, error: authError } =
-      await db.auth.getUser();
-
-    if (request !== ordersRequest) return;
-
-    if (authError || !user) {
-      list.textContent = '';
-      show('login');
-      message('Debes iniciar sesión.');
-      return;
-    }
-
-    const { data: profile, error: profileError } =
-      await db.from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
-
-    if (request !== ordersRequest) return;
-
-    if (profileError) throw profileError;
-
-    if (profile.role !== 'customer') {
-      list.textContent = '';
-      await account();
-      message('Esta sección es para clientes.');
-      return;
-    }
-
-    const { data, error } = await db
-      .from('orders')
-      .select('id,offer_id,quantity,total_amount,status,offers(title)')
-      .eq('customer_id', user.id);
-
-    if (request !== ordersRequest) return;
-
-    if (error) throw error;
-
-    list.textContent = '';
-
-    if (!data || !data.length) {
-      list.textContent = 'Todavía no tienes pedidos.';
-      return;
-    }
-
-    addText(list, 'p',
-      'Total de pedidos: ' + data.length);
-
-    data.forEach(order => {
-      const card = document.createElement('div');
-      card.className = 'card';
-
-      const title = order.offers?.title ||
-        'Oferta no disponible';
-
-      addText(card, 'h3', title);
-
-      addText(card, 'p',
-        'Cantidad: ' + order.quantity);
-
-      addText(card, 'p',
-        'Número de reserva: ' + order.id);
-
-      addText(card, 'p',
-        'Total: ' + money(order.total_amount),
-        'total');
-
-      const status = addText(
-        card,
-        'span',
-        statusLabel(order.status),
-        'status'
-      );
-
-      if (order.status === 'pending') {
-        status.classList.add('pending');
-
-        addText(card, 'p',
-          'Pago en línea aún no disponible.');
-      }
-
-      if (order.status === 'paid') {
-        status.classList.add('paid');
-      }
-
-      if (order.status === 'cancelled' ||
-          order.status === 'canceled') {
-        status.classList.add('cancelled');
-      }
-
-      if (order.status === 'expired') {
-        status.classList.add('expired');
-      }
-
-      list.appendChild(card);
-    });
-
-  } catch (error) {
-    if (request !== ordersRequest) return;
-
-    list.textContent =
-      'Error al cargar pedidos: ' + error.message;
-  }
+function fail(e){
+message('Error: '+e.message);
 }
 
-el('signupForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const button = e.target.querySelector('button');
-  button.disabled = true;
-  message('Creando cuenta...');
+async function identity(role){
+const {data,error}=await db.auth.getUser();
+if(error||!data.user){
+show('login');
+throw new Error('Debes iniciar sesión.');
+}
+const user=data.user;
+const profile=result(await db.from('profiles')
+.select('full_name,role')
+.eq('id',user.id).single());
 
-  try {
-    const { data, error } = await db.auth.signUp({
-      email: el('signupEmail').value.trim(),
-      password: el('signupPassword').value,
-      options: {
-        emailRedirectTo: location.origin + location.pathname,
-        data: {
-          full_name: el('fullName').value.trim(),
-          role: el('role').value
-        }
-      }
-    });
+if(role&&profile.role!==role){
+throw new Error('Acceso no autorizado.');
+}
+return {user,profile};
+}
 
-    if (error) throw error;
+function bindForm(id,action){
+el(id).addEventListener('submit',async e=>{
+e.preventDefault();
+const b=e.target.querySelector('button');
+if(b.disabled)return;
+b.disabled=true;
+try{await action();}
+catch(err){fail(err);}
+finally{
+if(b.id!=='publishButton')b.disabled=false;
+else b.disabled=el('offerBusiness').options.length===0;
+}
+});
+}
 
-    el('signupForm').reset();
-
-    if (data.session) {
-      await account();
-    } else {
-      message('Revisa tu correo electrónico para confirmar tu cuenta.');
-    }
-  } catch (error) {
-    message('Error: ' + error.message);
-  } finally {
-    button.disabled = false;
-  }
+bindForm('signupForm',async()=>{
+const data=result(await db.auth.signUp({
+email:val('signupEmail'),
+password:el('signupPassword').value,
+options:{
+emailRedirectTo:location.origin+location.pathname,
+data:{
+full_name:val('fullName'),
+role:val('role')
+}
+}
+}));
+el('signupForm').reset();
+if(data.session)await account();
+else message('Revisa tu correo para confirmar tu cuenta.');
 });
 
-el('loginForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const button = e.target.querySelector('button');
-  button.disabled = true;
-  message('Conectando...');
-
-  try {
-    const { error } = await db.auth.signInWithPassword({
-      email: el('loginEmail').value.trim(),
-      password: el('loginPassword').value
-    });
-
-    if (error) throw error;
-
-    el('loginForm').reset();
-    await account();
-  } catch (error) {
-    message('Error: ' + error.message);
-  } finally {
-    button.disabled = false;
-  }
+bindForm('loginForm',async()=>{
+result(await db.auth.signInWithPassword({
+email:val('loginEmail'),
+password:el('loginPassword').value
+}));
+el('loginForm').reset();
+await account();
 });
 
-async function account() {
-  el('ordersButton').hidden = true;
-
-  const { data: { user }, error: authError } =
-    await db.auth.getUser();
-
-  if (authError || !user) {
-    show('login');
-    return;
-  }
-
-  show('dashboard');
-
-  const profile = el('profile');
-  profile.textContent = 'Cargando perfil...';
-
-  const { data, error } = await db
-    .from('profiles')
-    .select('full_name,role')
-    .eq('id', user.id)
-    .single();
-
-  profile.textContent = '';
-
-  if (error) {
-    message('Error de perfil: ' + error.message);
-    return;
-  }
-
-  addText(profile, 'h3', 'Hola, ' + (data.full_name || ''));
-  addText(profile, 'p', user.email);
-  addText(profile, 'p',
-    data.role === 'merchant'
-      ? 'Cuenta comerciante'
-      : 'Cuenta cliente');
-
-  if (data.role === 'customer') {
-    el('ordersButton').hidden = false;
-  }
-
-  if (data.role === 'merchant') {
-    addText(profile, 'p',
-      'La gestión de comercios estará disponible próximamente.');
-  }
+async function account(){
+try{
+const {user,profile}=await identity();
+const merchant=profile.role==='merchant';
+show(merchant?'merchant':'dashboard');
+const p=el(merchant?'merchantProfile':'profile');
+p.textContent='';
+text(p,'h3','Hola, '+(profile.full_name||''));
+text(p,'p',user.email);
+text(p,'p',merchant?'Cuenta comerciante':'Cuenta cliente');
+}catch(e){fail(e);}
 }
 
-async function logout() {
-  const { error } = await db.auth.signOut();
-
-  if (error) {
-    message(error.message);
-    return;
-  }
-
-  ordersRequest++;
-  el('profile').textContent = '';
-  el('ordersList').textContent = '';
-  el('orderDetails').textContent = '';
-  el('ordersButton').hidden = true;
-
-  show('home');
-  message('Sesión cerrada.');
+async function logout(){
+try{
+result(await db.auth.signOut());
+clearPrivate();
+show('home');
+message('Sesión cerrada.');
+}catch(e){fail(e);}
 }
 
-db.auth.onAuthStateChange((event, session) => {
-  el('accountButton').hidden = !session;
-
-  if (!session) {
-    ordersRequest++;
-    el('ordersButton').hidden = true;
-    el('ordersList').textContent = '';
-    el('orderDetails').textContent = '';
-    el('profile').textContent = '';
-
-    if (event === 'SIGNED_OUT') {
-      show('home');
-    }
-  }
+function clearPrivate(){
+['profile','merchantProfile','businessList',
+'myOfferList','receivedList','ordersList',
+'orderDetails','offerBusiness'].forEach(id=>{
+el(id).textContent='';
 });
+['businessForm','offerForm'].forEach(id=>el(id).reset());
+}
+
+db.auth.onAuthStateChange((event,session)=>{
+el('accountButton').hidden=!session;
+if(!session){
+clearPrivate();
+if(event==='SIGNED_OUT')show('home');
+}
+});
+
+async function ownBusinesses(){
+const {user}=await identity('merchant');
+return result(await db.from('businesses')
+.select('id,name,description,address,city,is_active')
+.eq('owner_id',user.id));
+}
+
+async function loadBusinesses(){
+show('businesses');
+const list=el('businessList');
+list.textContent='Cargando...';
+try{
+const rows=await ownBusinesses();
+list.textContent='';
+if(!rows.length)text(list,'p','No tienes comercios registrados.');
+rows.forEach(b=>{
+const c=card(list);
+text(c,'h3',b.name);
+text(c,'p',b.description||'');
+text(c,'p',b.address+', '+b.city);
+text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');
+});
+}catch(e){list.textContent='';fail(e);}
+}
+
+bindForm('businessForm',async()=>{
+const {user}=await identity('merchant');
+result(await db.from('businesses').insert({
+owner_id:user.id,
+name:val('businessName'),
+description:val('businessDescription'),
+address:val('businessAddress'),
+city:val('businessCity'),
+is_active:false
+}));
+el('businessForm').reset();
+await loadBusinesses();
+message('Comercio registrado. Pendiente de aprobación.');
+});
+
+async function openOfferForm(){
+show('publish');
+const select=el('offerBusiness');
+select.textContent='';
+el('publishButton').disabled=true;
+try{
+const rows=await ownBusinesses();
+rows.filter(b=>b.is_active).forEach(b=>{
+const option=document.createElement('option');
+option.value=b.id;
+option.textContent=b.name;
+select.appendChild(option);
+});
+el('publishButton').disabled=!select.options.length;
+if(!select.options.length){
+message('Necesitas un comercio aprobado para publicar ofertas.');
+}
+}catch(e){fail(e);}
+}
+
+bindForm('offerForm',async()=>{
+const rows=await ownBusinesses();
+const business=rows.find(b=>
+b.id===val('offerBusiness')&&b.is_active);
+if(!business)throw new Error('Comercio no autorizado.');
+
+const original=Number(val('originalPrice'));
+const sale=Number(val('salePrice'));
+const quantity=Number(val('offerQuantity'));
+const start=new Date(val('pickupStart'));
+const end=new Date(val('pickupEnd'));
+
+if(![original,sale,quantity].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647)
+||sale>=original){
+throw new Error('Revisa los precios y la cantidad.');
+}
+if(!Number.isFinite(start.getTime())||
+!Number.isFinite(end.getTime())||
+end<=start||end<=new Date()){
+throw new Error('Horario de retiro inválido.');
+}
+
+result(await db.from('offers').insert({
+business_id:business.id,
+title:val('offerTitle'),
+description:val('offerDescription'),
+original_price:original,
+sale_price:sale,
+quantity:quantity,
+pickup_start:start.toISOString(),
+pickup_end:end.toISOString(),
+is_active:true
+}));
+el('offerForm').reset();
+await merchantOffers();
+message('Oferta publicada correctamente.');
+});
+
+async function merchantOffers(){
+show('myOffers');
+const list=el('myOfferList');
+list.textContent='Cargando...';
+try{
+const businesses=await ownBusinesses();
+list.textContent='';
+if(!businesses.length){
+text(list,'p','Primero registra un comercio.');
+return;
+}
+const rows=result(await db.from('offers')
+.select('id,title,description,sale_price,quantity,is_active,pickup_end')
+.in('business_id',businesses.map(b=>b.id)));
+if(!rows.length)text(list,'p','No tienes ofertas.');
+rows.forEach(o=>{
+const c=card(list);
+text(c,'h3',o.title);
+text(c,'p',money(o.sale_price),'price');
+text(c,'p','Stock disponible: '+o.quantity);
+text(c,'p','Retiro hasta: '+date(o.pickup_end));
+text(c,'span',o.is_active?'Activa':'Inactiva','status');
+const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');
+b.onclick=async()=>{
+b.disabled=true;
+try{
+await identity('merchant');
+result(await db.from('offers')
+.update({is_active:!o.is_active})
+.eq('id',o.id));
+await merchantOffers();
+}catch(e){fail(e);}
+finally{b.disabled=false;}
+};
+});
+}catch(e){list.textContent='';fail(e);}
+}
+
+async function merchantOrders(sales){
+show('receivedOrders');
+el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';
+const list=el('receivedList');
+list.textContent='Cargando...';
+try{
+const businesses=await ownBusinesses();
+list.textContent='';
+if(!businesses.length){
+text(list,'p','No tienes comercios.');
+return;
+}
+const offers=result(await db.from('offers')
+.select('id,title')
+.in('business_id',businesses.map(b=>b.id)));
+
+if(!offers.length){
+text(list,'p','No tienes ofertas.');
+return;
+}
+
+let query=db.from('orders')
+.select('id,offer_id,quantity,total_amount,status,created_at')
+.in('offer_id',offers.map(o=>o.id))
+.order('created_at',{ascending:false});
+
+if(sales)query=query.eq('status','paid');
+
+const rows=result(await query);
+if(sales){
+text(list,'h3','Pedidos con estado Pagado');
+text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');
+text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario.');
+}
+if(!rows.length)text(list,'p','No hay pedidos.');
+rows.forEach(o=>{
+renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title);
+});
+}catch(e){list.textContent='';fail(e);}
+}
+
+function renderOrder(list,o,title){
+const c=card(list);
+text(c,'h3',title||'Oferta no disponible');
+text(c,'p','Cantidad: '+o.quantity);
+text(c,'p','Número de reserva: '+o.id);
+text(c,'p','Total: '+money(o.total_amount),'price');
+text(c,'span',statusLabel(o.status),'status');
+}
+
+async function loadOffers(){
+show('offers');
+const list=el('offerList');
+list.textContent='Cargando ofertas...';
+try{
+const rows=result(await db.from('offers')
+.select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,businesses!inner(is_active)')
+.eq('businesses.is_active',true)
+.eq('is_active',true)
+.gt('quantity',0)
+.gt('pickup_end',new Date().toISOString()));
+
+list.textContent='';
+if(!rows.length)text(list,'p','No hay ofertas disponibles.');
+
+rows.forEach(o=>{
+const c=card(list);
+text(c,'h2',o.title);
+text(c,'p',o.description||'');
+text(c,'p',money(o.original_price),'old');
+text(c,'p',money(o.sale_price),'price');
+text(c,'p','Disponibles: '+o.quantity);
+text(c,'p','Retiro desde: '+date(o.pickup_start));
+text(c,'p','Retiro hasta: '+date(o.pickup_end));
+text(c,'label','Cantidad');
+const q=document.createElement('input');
+q.type='number';
+q.min='1';
+q.max=String(o.quantity);
+q.step='1';
+q.value='1';
+q.setAttribute('aria-label','Cantidad');
+c.appendChild(q);
+const total=text(c,'p','Total estimado: '+money(o.sale_price),'price');
+const b=text(c,'button','Reservar ahora');
+
+q.oninput=()=>{
+const n=Number(q.value);
+const valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;
+b.disabled=!valid;
+total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';
+};
+
+b.onclick=()=>reserve(o,q,b);
+});
+}catch(e){list.textContent='';fail(e);}
+}
+
+let reservationBusy=false;
+
+async function reserve(o,q,b){
+if(reservationBusy)return;
+const n=Number(q.value);
+if(!Number.isInteger(n)||n<1||n>o.quantity){
+message('Cantidad inválida.');
+return;
+}
+reservationBusy=true;
+b.disabled=true;
+q.disabled=true;
+try{
+await identity('customer');
+if(!confirm('¿Confirmar reserva por '+money(n*o.sale_price)+'?'))return;
+
+const id=result(await db.rpc('reserve_offer',{
+p_offer_id:o.id,
+p_quantity:n
+}));
+
+show('confirmation');
+const c=el('orderDetails');
+c.textContent='';
+text(c,'h3',o.title);
+text(c,'p','Cantidad: '+n);
+text(c,'p','Número de reserva: '+id);
+text(c,'p','Pago en línea aún no disponible.');
+
+const r=await db.from('orders')
+.select('total_amount')
+.eq('id',id).single();
+
+if(r.data)text(c,'p','Total: '+money(r.data.total_amount),'price');
+
+}catch(e){fail(e);}
+finally{
+reservationBusy=false;
+b.disabled=false;
+q.disabled=false;
+}
+}
+
+async function loadOrders(){
+show('orders');
+const list=el('ordersList');
+list.textContent='Cargando pedidos...';
+try{
+const {user}=await identity('customer');
+const rows=result(await db.from('orders')
+.select('id,offer_id,quantity,total_amount,status,offers(title)')
+.eq('customer_id',user.id)
+.order('created_at',{ascending:false}));
+
+list.textContent='';
+text(list,'p','Total de pedidos: '+rows.length);
+if(!rows.length)text(list,'p','Todavía no tienes pedidos.');
+rows.forEach(o=>renderOrder(list,o,o.offers?.title));
+}catch(e){list.textContent='';fail(e);}
+}
 </script>
-
 </body>
 </html>
