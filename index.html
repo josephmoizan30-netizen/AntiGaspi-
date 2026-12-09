@@ -68,6 +68,11 @@ input, select {
   color: gray;
   text-decoration: line-through;
 }
+.total {
+  font-size: 20px;
+  font-weight: bold;
+  color: #16743e;
+}
 footer {
   text-align: center;
   padding: 30px;
@@ -76,6 +81,10 @@ footer {
 #message {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-weight: bold;
+}
+[hidden] {
+  display: none !important;
 }
 </style>
 </head>
@@ -140,6 +149,14 @@ footer {
   <button onclick="logout()">Cerrar sesión</button>
 </section>
 
+<section id="confirmation" hidden>
+  <h1>✅ Reserva registrada</h1>
+  <p>Tu pedido está pendiente de pago.</p>
+  <div id="orderDetails" class="card"></div>
+  <button onclick="loadOffers()">Seguir explorando</button>
+  <button onclick="account()">Mi cuenta</button>
+</section>
+
 <p id="message" role="status"></p>
 
 </main>
@@ -175,6 +192,7 @@ function addText(parent, tag, text, cls) {
   node.textContent = text;
   if (cls) node.className = cls;
   parent.appendChild(node);
+  return node;
 }
 
 function money(value) {
@@ -194,7 +212,7 @@ async function loadOffers() {
 
   const { data, error } = await db
     .from('offers')
-    .select('title,description,original_price,sale_price,quantity,pickup_start,pickup_end')
+    .select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end')
     .eq('is_active', true)
     .gt('quantity', 0)
     .gt('pickup_end', new Date().toISOString());
@@ -206,7 +224,7 @@ async function loadOffers() {
     return;
   }
 
-  if (!data.length) {
+  if (!data || !data.length) {
     list.textContent = 'No hay ofertas disponibles.';
     return;
   }
@@ -223,8 +241,148 @@ async function loadOffers() {
     addText(card, 'p', 'Retiro desde: ' + date(offer.pickup_start));
     addText(card, 'p', 'Retiro hasta: ' + date(offer.pickup_end));
 
+    const label = document.createElement('label');
+    label.textContent = 'Cantidad';
+    label.htmlFor = 'qty-' + offer.id;
+    card.appendChild(label);
+
+    const quantity = document.createElement('input');
+    quantity.id = 'qty-' + offer.id;
+    quantity.type = 'number';
+    quantity.min = '1';
+    quantity.max = String(offer.quantity);
+    quantity.step = '1';
+    quantity.value = '1';
+    card.appendChild(quantity);
+
+    const total = addText(
+      card,
+      'p',
+      'Total estimado: ' + money(offer.sale_price),
+      'total'
+    );
+
+    const button = document.createElement('button');
+    button.textContent = 'Reservar ahora';
+
+    quantity.addEventListener('input', () => {
+      const q = Number(quantity.value);
+      const valid = Number.isInteger(q) &&
+        q >= 1 && q <= offer.quantity;
+
+      total.textContent = valid
+        ? 'Total estimado: ' + money(q * offer.sale_price)
+        : 'Cantidad inválida';
+
+      button.disabled = !valid;
+    });
+
+    button.onclick = () => {
+      reserveOffer(offer, quantity, button);
+    };
+
+    card.appendChild(button);
     list.appendChild(card);
   });
+}
+
+let reservationBusy = false;
+
+async function reserveOffer(offer, input, button) {
+  if (reservationBusy) return;
+
+  const quantity = Number(input.value);
+
+  if (!Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > offer.quantity) {
+    message('Cantidad inválida.');
+    return;
+  }
+
+  reservationBusy = true;
+  button.disabled = true;
+  input.disabled = true;
+
+  try {
+    const { data: { user }, error: authError } =
+      await db.auth.getUser();
+
+    if (authError || !user) {
+      show('login');
+      message('Debes iniciar sesión para reservar.');
+      return;
+    }
+
+    const { data: profile, error: profileError } =
+      await db.from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+
+    if (profileError) throw profileError;
+
+    if (profile.role !== 'customer') {
+      message('Solo los clientes pueden reservar.');
+      return;
+    }
+
+    const accepted = window.confirm(
+      '¿Confirmar reserva de ' + quantity +
+      ' unidad(es) de ' + offer.title +
+      ' por un total estimado de ' +
+      money(quantity * offer.sale_price) + '?'
+    );
+
+    if (!accepted) return;
+
+    message('Registrando reserva...');
+
+    const { data: orderId, error } = await db.rpc(
+      'reserve_offer',
+      {
+        p_offer_id: offer.id,
+        p_quantity: quantity
+      }
+    );
+
+    if (error) throw error;
+
+    show('confirmation');
+
+    const details = el('orderDetails');
+    details.textContent = '';
+
+    addText(details, 'h3', offer.title);
+    addText(details, 'p', 'Cantidad: ' + quantity);
+    addText(details, 'p',
+      'Número de reserva: ' + orderId);
+    addText(details, 'p',
+      'Estado: Pendiente');
+    addText(details, 'p',
+      'Pago en línea aún no disponible.');
+
+    const { data: order } = await db
+      .from('orders')
+      .select('total_amount')
+      .eq('id', orderId)
+      .single();
+
+    if (order) {
+      addText(details, 'p',
+        'Total: ' + money(order.total_amount),
+        'total');
+    }
+
+  } catch (error) {
+    const errorText = error.message;
+    await loadOffers();
+    message('Error: ' + errorText);
+  } finally {
+    reservationBusy = false;
+    button.disabled = false;
+    input.disabled = false;
+  }
 }
 
 el('signupForm').addEventListener('submit', async e => {
@@ -286,7 +444,8 @@ el('loginForm').addEventListener('submit', async e => {
 });
 
 async function account() {
-  const { data: { user }, error: authError } = await db.auth.getUser();
+  const { data: { user }, error: authError } =
+    await db.auth.getUser();
 
   if (authError || !user) {
     show('login');
@@ -313,10 +472,14 @@ async function account() {
 
   addText(profile, 'h3', 'Hola, ' + (data.full_name || ''));
   addText(profile, 'p', user.email);
-  addText(profile, 'p', data.role === 'merchant' ? 'Cuenta comerciante' : 'Cuenta cliente');
+  addText(profile, 'p',
+    data.role === 'merchant'
+      ? 'Cuenta comerciante'
+      : 'Cuenta cliente');
 
   if (data.role === 'merchant') {
-    addText(profile, 'p', 'La gestión de comercios estará disponible próximamente.');
+    addText(profile, 'p',
+      'La gestión de comercios estará disponible próximamente.');
   }
 }
 
@@ -340,3 +503,4 @@ db.auth.onAuthStateChange((event, session) => {
 
 </body>
 </html>
+
