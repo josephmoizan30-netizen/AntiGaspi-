@@ -58,6 +58,7 @@ input, select {
   border-radius: 16px;
   text-align: left;
   box-shadow: 0 4px 12px #00000010;
+  overflow-wrap: anywhere;
 }
 .price {
   color: #16743e;
@@ -72,6 +73,25 @@ input, select {
   font-size: 20px;
   font-weight: bold;
   color: #16743e;
+}
+.status {
+  display: inline-block;
+  padding: 9px 13px;
+  border-radius: 8px;
+  background: #edf0ed;
+  font-weight: bold;
+}
+.pending {
+  background: #fff0cc;
+  color: #805600;
+}
+.paid {
+  background: #d9f4df;
+  color: #16743e;
+}
+.cancelled, .expired {
+  background: #fce4e4;
+  color: #a52a2a;
 }
 footer {
   text-align: center;
@@ -144,15 +164,28 @@ footer {
 <section id="dashboard" hidden>
   <h2>Mi cuenta</h2>
   <div id="profile"></div>
+
   <button onclick="loadOffers()">Explorar ofertas</button>
+  <button id="ordersButton" hidden onclick="loadOrders()">📦 Mis pedidos</button>
   <button onclick="show('home')">Volver al inicio</button>
   <button onclick="logout()">Cerrar sesión</button>
+</section>
+
+<section id="orders" hidden>
+  <h1>📦 Mis pedidos</h1>
+  <p>Consulta tus reservas y su estado.</p>
+
+  <div id="ordersList"></div>
+
+  <button onclick="loadOrders()">Actualizar pedidos</button>
+  <button onclick="account()">← Volver a mi cuenta</button>
 </section>
 
 <section id="confirmation" hidden>
   <h1>✅ Reserva registrada</h1>
   <p>Tu pedido está pendiente de pago.</p>
   <div id="orderDetails" class="card"></div>
+  <button onclick="loadOrders()">📦 Mis pedidos</button>
   <button onclick="loadOffers()">Seguir explorando</button>
   <button onclick="account()">Mi cuenta</button>
 </section>
@@ -203,6 +236,20 @@ function date(value) {
   return new Date(value).toLocaleString('es-CL', {
     timeZone: 'America/Santiago'
   });
+}
+
+function statusLabel(status) {
+  const labels = {
+    pending: 'Pendiente de pago',
+    paid: 'Pagado',
+    cancelled: 'Cancelado',
+    canceled: 'Cancelado',
+    expired: 'Expirado',
+    completed: 'Completado',
+    collected: 'Retirado'
+  };
+
+  return labels[status] || status || 'Desconocido';
 }
 
 async function loadOffers() {
@@ -385,6 +432,122 @@ async function reserveOffer(offer, input, button) {
   }
 }
 
+let ordersRequest = 0;
+
+async function loadOrders() {
+  const request = ++ordersRequest;
+
+  show('orders');
+
+  const list = el('ordersList');
+  list.textContent = 'Cargando pedidos...';
+
+  try {
+    const { data: { user }, error: authError } =
+      await db.auth.getUser();
+
+    if (request !== ordersRequest) return;
+
+    if (authError || !user) {
+      list.textContent = '';
+      show('login');
+      message('Debes iniciar sesión.');
+      return;
+    }
+
+    const { data: profile, error: profileError } =
+      await db.from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+
+    if (request !== ordersRequest) return;
+
+    if (profileError) throw profileError;
+
+    if (profile.role !== 'customer') {
+      list.textContent = '';
+      await account();
+      message('Esta sección es para clientes.');
+      return;
+    }
+
+    const { data, error } = await db
+      .from('orders')
+      .select('id,offer_id,quantity,total_amount,status,offers(title)')
+      .eq('customer_id', user.id);
+
+    if (request !== ordersRequest) return;
+
+    if (error) throw error;
+
+    list.textContent = '';
+
+    if (!data || !data.length) {
+      list.textContent = 'Todavía no tienes pedidos.';
+      return;
+    }
+
+    addText(list, 'p',
+      'Total de pedidos: ' + data.length);
+
+    data.forEach(order => {
+      const card = document.createElement('div');
+      card.className = 'card';
+
+      const title = order.offers?.title ||
+        'Oferta no disponible';
+
+      addText(card, 'h3', title);
+
+      addText(card, 'p',
+        'Cantidad: ' + order.quantity);
+
+      addText(card, 'p',
+        'Número de reserva: ' + order.id);
+
+      addText(card, 'p',
+        'Total: ' + money(order.total_amount),
+        'total');
+
+      const status = addText(
+        card,
+        'span',
+        statusLabel(order.status),
+        'status'
+      );
+
+      if (order.status === 'pending') {
+        status.classList.add('pending');
+
+        addText(card, 'p',
+          'Pago en línea aún no disponible.');
+      }
+
+      if (order.status === 'paid') {
+        status.classList.add('paid');
+      }
+
+      if (order.status === 'cancelled' ||
+          order.status === 'canceled') {
+        status.classList.add('cancelled');
+      }
+
+      if (order.status === 'expired') {
+        status.classList.add('expired');
+      }
+
+      list.appendChild(card);
+    });
+
+  } catch (error) {
+    if (request !== ordersRequest) return;
+
+    list.textContent =
+      'Error al cargar pedidos: ' + error.message;
+  }
+}
+
 el('signupForm').addEventListener('submit', async e => {
   e.preventDefault();
   const button = e.target.querySelector('button');
@@ -444,6 +607,8 @@ el('loginForm').addEventListener('submit', async e => {
 });
 
 async function account() {
+  el('ordersButton').hidden = true;
+
   const { data: { user }, error: authError } =
     await db.auth.getUser();
 
@@ -477,6 +642,10 @@ async function account() {
       ? 'Cuenta comerciante'
       : 'Cuenta cliente');
 
+  if (data.role === 'customer') {
+    el('ordersButton').hidden = false;
+  }
+
   if (data.role === 'merchant') {
     addText(profile, 'p',
       'La gestión de comercios estará disponible próximamente.');
@@ -491,16 +660,32 @@ async function logout() {
     return;
   }
 
+  ordersRequest++;
   el('profile').textContent = '';
+  el('ordersList').textContent = '';
+  el('orderDetails').textContent = '';
+  el('ordersButton').hidden = true;
+
   show('home');
   message('Sesión cerrada.');
 }
 
 db.auth.onAuthStateChange((event, session) => {
   el('accountButton').hidden = !session;
+
+  if (!session) {
+    ordersRequest++;
+    el('ordersButton').hidden = true;
+    el('ordersList').textContent = '';
+    el('orderDetails').textContent = '';
+    el('profile').textContent = '';
+
+    if (event === 'SIGNED_OUT') {
+      show('home');
+    }
+  }
 });
 </script>
 
 </body>
 </html>
-
