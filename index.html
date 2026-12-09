@@ -13,6 +13,7 @@ header{background:#16743e;color:white;padding:25px;text-align:center;font-size:2
 main{max-width:600px;margin:auto;padding:25px;text-align:center}
 button{width:100%;padding:16px;margin:7px 0;border:0;border-radius:12px;background:#16743e;color:white;font-size:18px;cursor:pointer}
 button:disabled{opacity:.5}
+button.danger{background:#c62828}
 input,select,textarea{width:100%;padding:15px;margin:8px 0;border:1px solid #ccc;border-radius:10px;font-size:16px;font-family:inherit}
 .card{background:white;padding:20px;margin:18px 0;border-radius:16px;text-align:left;overflow-wrap:anywhere;box-shadow:0 4px 12px #00000010}
 .price{color:#16743e;font-size:27px;font-weight:bold}
@@ -188,7 +189,7 @@ el('role').value=role;
 }
 
 function text(parent,tag,value,cls){
-const n=document.createElement('tag'===tag?'span':tag);
+const n=document.createElement(tag);
 n.textContent=value;
 if(cls)n.className=cls;
 parent.appendChild(n);
@@ -235,6 +236,7 @@ parent.appendChild(row);
 text(row,'span',money(o.original_price),'old');
 
 const percent=discount(o.original_price,o.sale_price);
+
 if(percent>0){
 text(row,'span','-'+percent+' %','discount');
 }
@@ -416,7 +418,6 @@ async function loadBusinesses(){
 show('businesses');
 
 const list=el('businessList');
-
 list.textContent='Cargando...';
 
 try{
@@ -545,7 +546,6 @@ async function merchantOffers(){
 show('myOffers');
 
 const list=el('myOfferList');
-
 list.textContent='Cargando...';
 
 try{
@@ -613,7 +613,6 @@ el('receivedTitle').textContent=
 sales?'Mis ventas':'Pedidos recibidos';
 
 const list=el('receivedList');
-
 list.textContent='Cargando...';
 
 try{
@@ -660,7 +659,7 @@ text(list,'p','No hay pedidos.');
 
 rows.forEach(o=>{
 renderOrder(list,o,
-offers.find(f=>f.id===o.offer_id)?.title);
+offers.find(f=>f.id===o.offer_id)?.title,false);
 });
 
 }catch(e){
@@ -669,7 +668,9 @@ fail(e);
 }
 }
 
-function renderOrder(list,o,title){
+// MOSTRAR PEDIDOS
+
+function renderOrder(list,o,title,allowCancel=false){
 const c=card(list);
 
 text(c,'h3',title||'Oferta no disponible');
@@ -682,13 +683,82 @@ const status=text(c,'span',statusLabel(o.status),'status');
 if(['pending','cancelled','canceled','expired'].includes(o.status)){
 status.classList.add(o.status);
 }
+
+// Botón exclusivo para pedidos pendientes del cliente.
+
+if(allowCancel&&o.status==='pending'){
+const b=text(c,'button','Cancelar reserva','danger');
+
+b.onclick=()=>cancelOrder(o,b);
 }
+}
+
+// CANCELAR RESERVA
+
+const cancellingOrders=new Set();
+
+async function cancelOrder(order,b){
+
+if(cancellingOrders.has(order.id))return;
+
+if(order.status!=='pending'){
+message('Este pedido no se puede cancelar.');
+return;
+}
+
+if(!confirm('¿Estás seguro de que deseas cancelar esta reserva?')){
+return;
+}
+
+cancellingOrders.add(order.id);
+
+b.disabled=true;
+b.textContent='Cancelando...';
+
+try{
+
+await identity('customer');
+
+const cancelled=result(await db.rpc('cancel_order',{
+p_order_id:order.id
+}));
+
+if(cancelled!==true){
+throw new Error('No se pudo cancelar la reserva.');
+}
+
+order.status='cancelled';
+
+const loaded=await loadOrders();
+
+if(loaded){
+message('✅ Reserva cancelada correctamente. El stock ha sido restaurado.');
+}else{
+message('Reserva cancelada. Actualiza tus pedidos para ver el nuevo estado.');
+}
+
+}catch(e){
+
+fail(e);
+
+}finally{
+
+cancellingOrders.delete(order.id);
+
+if(order.status==='pending'){
+b.disabled=false;
+b.textContent='Cancelar reserva';
+}
+
+}
+}
+
+// OFERTAS DISPONIBLES
 
 async function loadOffers(){
 show('offers');
 
 const list=el('offerList');
-
 list.textContent='Cargando ofertas...';
 
 try{
@@ -831,11 +901,12 @@ q.disabled=false;
 }
 }
 
+// PEDIDOS DEL CLIENTE
+
 async function loadOrders(){
 show('orders');
 
 const list=el('ordersList');
-
 list.textContent='Cargando pedidos...';
 
 try{
@@ -855,11 +926,14 @@ text(list,'p','Todavía no tienes pedidos.');
 }
 
 rows.forEach(o=>
-renderOrder(list,o,o.offers?.title));
+renderOrder(list,o,o.offers?.title,true));
+
+return true;
 
 }catch(e){
 list.textContent='';
 fail(e);
+return false;
 }
 }
 </script>
