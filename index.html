@@ -13,11 +13,17 @@ header{background:#16743e;color:white;padding:25px;text-align:center;font-size:2
 main{max-width:600px;margin:auto;padding:25px;text-align:center}
 button{width:100%;padding:16px;margin:7px 0;border:0;border-radius:12px;background:#16743e;color:white;font-size:18px;cursor:pointer}
 button:disabled{opacity:.5}
-input,select,textarea{width:100%;padding:15px;margin:8px 0;border:1px solid #ccc;border-radius:10px;font-size:16px}
+input,select,textarea{width:100%;padding:15px;margin:8px 0;border:1px solid #ccc;border-radius:10px;font-size:16px;font-family:inherit}
 .card{background:white;padding:20px;margin:18px 0;border-radius:16px;text-align:left;overflow-wrap:anywhere;box-shadow:0 4px 12px #00000010}
 .price{color:#16743e;font-size:27px;font-weight:bold}
-.old{color:gray;text-decoration:line-through}
+.old{color:gray;text-decoration:line-through;font-size:18px}
+.price-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0}
+.discount{display:inline-block;background:#16743e;color:white;padding:8px 13px;border-radius:8px;font-size:18px;font-weight:bold}
+.savings{color:#16743e;font-weight:bold;font-size:17px}
+.total-savings{background:#e0f1e0;color:#16743e;padding:12px;border-radius:10px;font-weight:bold}
 .status{display:inline-block;background:#e0eee0;padding:9px;border-radius:8px;font-weight:bold}
+.pending{background:#fff0cc;color:#805600}
+.cancelled,.canceled,.expired{background:#fce4e4;color:#a52a2a}
 footer{text-align:center;padding:30px;color:#718078}
 #message{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:bold}
 [hidden]{display:none!important}
@@ -108,6 +114,7 @@ label{display:block;text-align:left;margin-top:10px}
 <textarea id="offerDescription" placeholder="Descripción" required></textarea>
 <input id="originalPrice" type="number" min="1" step="1" placeholder="Precio original" required>
 <input id="salePrice" type="number" min="1" step="1" placeholder="Precio de oferta" required>
+<div id="discountPreview" class="total-savings" hidden></div>
 <input id="offerQuantity" type="number" min="1" step="1" placeholder="Cantidad disponible" required>
 <label>Retiro desde (hora local del dispositivo)</label>
 <input id="pickupStart" type="datetime-local" required>
@@ -181,7 +188,7 @@ el('role').value=role;
 }
 
 function text(parent,tag,value,cls){
-const n=document.createElement(tag);
+const n=document.createElement('tag'===tag?'span':tag);
 n.textContent=value;
 if(cls)n.className=cls;
 parent.appendChild(n);
@@ -204,6 +211,59 @@ return new Date(v).toLocaleString('es-CL',{
 timeZone:'America/Santiago'
 });
 }
+
+function savings(original,sale){
+const a=Number(original);
+const b=Number(sale);
+if(!Number.isFinite(a)||!Number.isFinite(b)||a<=0||b<=0||b>=a)return 0;
+return a-b;
+}
+
+function discount(original,sale){
+const saved=savings(original,sale);
+return saved>0?Math.round(saved/Number(original)*100):0;
+}
+
+function renderPrices(parent,o){
+const saved=savings(o.original_price,o.sale_price);
+
+if(saved>0){
+const row=document.createElement('div');
+row.className='price-row';
+parent.appendChild(row);
+
+text(row,'span',money(o.original_price),'old');
+
+const percent=discount(o.original_price,o.sale_price);
+if(percent>0){
+text(row,'span','-'+percent+' %','discount');
+}
+}
+
+text(parent,'p',money(o.sale_price),'price');
+
+if(saved>0){
+text(parent,'p','¡Ahorras '+money(saved)+' por pack!','savings');
+}
+
+return saved;
+}
+
+function updateDiscountPreview(){
+const original=Number(val('originalPrice'));
+const sale=Number(val('salePrice'));
+const saved=savings(original,sale);
+const preview=el('discountPreview');
+
+preview.hidden=saved<=0;
+
+preview.textContent=saved>0
+?'Descuento: '+discount(original,sale)+' % | Ahorro por pack: '+money(saved)
+:'';
+}
+
+el('originalPrice').addEventListener('input',updateDiscountPreview);
+el('salePrice').addEventListener('input',updateDiscountPreview);
 
 function statusLabel(s){
 return ({
@@ -228,11 +288,14 @@ message('Error: '+e.message);
 
 async function identity(role){
 const {data,error}=await db.auth.getUser();
+
 if(error||!data.user){
 show('login');
 throw new Error('Debes iniciar sesión.');
 }
+
 const user=data.user;
+
 const profile=result(await db.from('profiles')
 .select('full_name,role')
 .eq('id',user.id).single());
@@ -240,15 +303,20 @@ const profile=result(await db.from('profiles')
 if(role&&profile.role!==role){
 throw new Error('Acceso no autorizado.');
 }
+
 return {user,profile};
 }
 
 function bindForm(id,action){
 el(id).addEventListener('submit',async e=>{
 e.preventDefault();
+
 const b=e.target.querySelector('button');
+
 if(b.disabled)return;
+
 b.disabled=true;
+
 try{await action();}
 catch(err){fail(err);}
 finally{
@@ -270,7 +338,9 @@ role:val('role')
 }
 }
 }));
+
 el('signupForm').reset();
+
 if(data.session)await account();
 else message('Revisa tu correo para confirmar tu cuenta.');
 });
@@ -280,6 +350,7 @@ result(await db.auth.signInWithPassword({
 email:val('loginEmail'),
 password:el('loginPassword').value
 }));
+
 el('loginForm').reset();
 await account();
 });
@@ -288,12 +359,17 @@ async function account(){
 try{
 const {user,profile}=await identity();
 const merchant=profile.role==='merchant';
+
 show(merchant?'merchant':'dashboard');
+
 const p=el(merchant?'merchantProfile':'profile');
+
 p.textContent='';
+
 text(p,'h3','Hola, '+(profile.full_name||''));
 text(p,'p',user.email);
 text(p,'p',merchant?'Cuenta comerciante':'Cuenta cliente');
+
 }catch(e){fail(e);}
 }
 
@@ -312,19 +388,25 @@ function clearPrivate(){
 'orderDetails','offerBusiness'].forEach(id=>{
 el(id).textContent='';
 });
+
 ['businessForm','offerForm'].forEach(id=>el(id).reset());
+
+updateDiscountPreview();
 }
 
 db.auth.onAuthStateChange((event,session)=>{
 el('accountButton').hidden=!session;
+
 if(!session){
 clearPrivate();
+
 if(event==='SIGNED_OUT')show('home');
 }
 });
 
 async function ownBusinesses(){
 const {user}=await identity('merchant');
+
 return result(await db.from('businesses')
 .select('id,name,description,address,city,is_active')
 .eq('owner_id',user.id));
@@ -332,24 +414,38 @@ return result(await db.from('businesses')
 
 async function loadBusinesses(){
 show('businesses');
+
 const list=el('businessList');
+
 list.textContent='Cargando...';
+
 try{
 const rows=await ownBusinesses();
+
 list.textContent='';
-if(!rows.length)text(list,'p','No tienes comercios registrados.');
+
+if(!rows.length){
+text(list,'p','No tienes comercios registrados.');
+}
+
 rows.forEach(b=>{
 const c=card(list);
+
 text(c,'h3',b.name);
 text(c,'p',b.description||'');
 text(c,'p',b.address+', '+b.city);
 text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');
 });
-}catch(e){list.textContent='';fail(e);}
+
+}catch(e){
+list.textContent='';
+fail(e);
+}
 }
 
 bindForm('businessForm',async()=>{
 const {user}=await identity('merchant');
+
 result(await db.from('businesses').insert({
 owner_id:user.id,
 name:val('businessName'),
@@ -358,47 +454,66 @@ address:val('businessAddress'),
 city:val('businessCity'),
 is_active:false
 }));
+
 el('businessForm').reset();
+
 await loadBusinesses();
+
 message('Comercio registrado. Pendiente de aprobación.');
 });
 
 async function openOfferForm(){
 show('publish');
+
 const select=el('offerBusiness');
+
 select.textContent='';
 el('publishButton').disabled=true;
+
+updateDiscountPreview();
+
 try{
 const rows=await ownBusinesses();
+
 rows.filter(b=>b.is_active).forEach(b=>{
 const option=document.createElement('option');
+
 option.value=b.id;
 option.textContent=b.name;
+
 select.appendChild(option);
 });
+
 el('publishButton').disabled=!select.options.length;
+
 if(!select.options.length){
 message('Necesitas un comercio aprobado para publicar ofertas.');
 }
+
 }catch(e){fail(e);}
 }
 
 bindForm('offerForm',async()=>{
 const rows=await ownBusinesses();
+
 const business=rows.find(b=>
 b.id===val('offerBusiness')&&b.is_active);
+
 if(!business)throw new Error('Comercio no autorizado.');
 
 const original=Number(val('originalPrice'));
 const sale=Number(val('salePrice'));
 const quantity=Number(val('offerQuantity'));
+
 const start=new Date(val('pickupStart'));
 const end=new Date(val('pickupEnd'));
 
-if(![original,sale,quantity].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647)
+if(![original,sale,quantity].every(n=>
+Number.isSafeInteger(n)&&n>0&&n<=2147483647)
 ||sale>=original){
 throw new Error('Revisa los precios y la cantidad.');
 }
+
 if(!Number.isFinite(start.getTime())||
 !Number.isFinite(end.getTime())||
 end<=start||end<=new Date()){
@@ -416,61 +531,101 @@ pickup_start:start.toISOString(),
 pickup_end:end.toISOString(),
 is_active:true
 }));
+
 el('offerForm').reset();
+
+updateDiscountPreview();
+
 await merchantOffers();
+
 message('Oferta publicada correctamente.');
 });
 
 async function merchantOffers(){
 show('myOffers');
+
 const list=el('myOfferList');
+
 list.textContent='Cargando...';
+
 try{
 const businesses=await ownBusinesses();
+
 list.textContent='';
+
 if(!businesses.length){
 text(list,'p','Primero registra un comercio.');
 return;
 }
+
 const rows=result(await db.from('offers')
-.select('id,title,description,sale_price,quantity,is_active,pickup_end')
+.select('id,title,description,original_price,sale_price,quantity,is_active,pickup_end')
 .in('business_id',businesses.map(b=>b.id)));
-if(!rows.length)text(list,'p','No tienes ofertas.');
+
+if(!rows.length){
+text(list,'p','No tienes ofertas.');
+}
+
 rows.forEach(o=>{
 const c=card(list);
+
 text(c,'h3',o.title);
-text(c,'p',money(o.sale_price),'price');
+text(c,'p',o.description||'');
+
+renderPrices(c,o);
+
 text(c,'p','Stock disponible: '+o.quantity);
 text(c,'p','Retiro hasta: '+date(o.pickup_end));
+
 text(c,'span',o.is_active?'Activa':'Inactiva','status');
-const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');
+
+const b=text(c,'button',
+o.is_active?'Desactivar oferta':'Activar oferta');
+
 b.onclick=async()=>{
 b.disabled=true;
+
 try{
 await identity('merchant');
+
 result(await db.from('offers')
 .update({is_active:!o.is_active})
 .eq('id',o.id));
+
 await merchantOffers();
+
 }catch(e){fail(e);}
 finally{b.disabled=false;}
 };
+
 });
-}catch(e){list.textContent='';fail(e);}
+
+}catch(e){
+list.textContent='';
+fail(e);
+}
 }
 
 async function merchantOrders(sales){
 show('receivedOrders');
-el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';
+
+el('receivedTitle').textContent=
+sales?'Mis ventas':'Pedidos recibidos';
+
 const list=el('receivedList');
+
 list.textContent='Cargando...';
+
 try{
 const businesses=await ownBusinesses();
+
 list.textContent='';
+
 if(!businesses.length){
 text(list,'p','No tienes comercios.');
 return;
 }
+
 const offers=result(await db.from('offers')
 .select('id,title')
 .in('business_id',businesses.map(b=>b.id)));
@@ -488,31 +643,54 @@ let query=db.from('orders')
 if(sales)query=query.eq('status','paid');
 
 const rows=result(await query);
+
 if(sales){
 text(list,'h3','Pedidos con estado Pagado');
-text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');
+
+text(list,'p',
+money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),
+'price');
+
 text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario.');
 }
-if(!rows.length)text(list,'p','No hay pedidos.');
+
+if(!rows.length){
+text(list,'p','No hay pedidos.');
+}
+
 rows.forEach(o=>{
-renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title);
+renderOrder(list,o,
+offers.find(f=>f.id===o.offer_id)?.title);
 });
-}catch(e){list.textContent='';fail(e);}
+
+}catch(e){
+list.textContent='';
+fail(e);
+}
 }
 
 function renderOrder(list,o,title){
 const c=card(list);
+
 text(c,'h3',title||'Oferta no disponible');
 text(c,'p','Cantidad: '+o.quantity);
 text(c,'p','Número de reserva: '+o.id);
 text(c,'p','Total: '+money(o.total_amount),'price');
-text(c,'span',statusLabel(o.status),'status');
+
+const status=text(c,'span',statusLabel(o.status),'status');
+
+if(['pending','cancelled','canceled','expired'].includes(o.status)){
+status.classList.add(o.status);
+}
 }
 
 async function loadOffers(){
 show('offers');
+
 const list=el('offerList');
+
 list.textContent='Cargando ofertas...';
+
 try{
 const rows=result(await db.from('offers')
 .select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,businesses!inner(is_active)')
@@ -522,56 +700,102 @@ const rows=result(await db.from('offers')
 .gt('pickup_end',new Date().toISOString()));
 
 list.textContent='';
-if(!rows.length)text(list,'p','No hay ofertas disponibles.');
+
+if(!rows.length){
+text(list,'p','No hay ofertas disponibles.');
+}
 
 rows.forEach(o=>{
 const c=card(list);
+
 text(c,'h2',o.title);
 text(c,'p',o.description||'');
-text(c,'p',money(o.original_price),'old');
-text(c,'p',money(o.sale_price),'price');
+
+const saved=renderPrices(c,o);
+
 text(c,'p','Disponibles: '+o.quantity);
 text(c,'p','Retiro desde: '+date(o.pickup_start));
 text(c,'p','Retiro hasta: '+date(o.pickup_end));
+
 text(c,'label','Cantidad');
+
 const q=document.createElement('input');
+
 q.type='number';
 q.min='1';
 q.max=String(o.quantity);
 q.step='1';
 q.value='1';
+
 q.setAttribute('aria-label','Cantidad');
+
 c.appendChild(q);
-const total=text(c,'p','Total estimado: '+money(o.sale_price),'price');
+
+const total=text(c,'p',
+'Total estimado: '+money(o.sale_price),
+'price');
+
+const totalSavings=text(c,'p',
+'Ahorro total: '+money(saved),
+'total-savings');
+
+totalSavings.hidden=saved<=0;
+
 const b=text(c,'button','Reservar ahora');
 
 q.oninput=()=>{
 const n=Number(q.value);
-const valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;
+
+const valid=Number.isInteger(n)&&
+n>=1&&n<=o.quantity;
+
 b.disabled=!valid;
-total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';
+
+total.textContent=valid
+?'Total estimado: '+money(n*o.sale_price)
+:'Cantidad inválida';
+
+totalSavings.hidden=!valid||saved<=0;
+
+if(valid){
+totalSavings.textContent=
+'Ahorro total: '+money(n*saved);
+}
 };
 
 b.onclick=()=>reserve(o,q,b);
+
 });
-}catch(e){list.textContent='';fail(e);}
+
+}catch(e){
+list.textContent='';
+fail(e);
+}
 }
 
 let reservationBusy=false;
 
 async function reserve(o,q,b){
 if(reservationBusy)return;
+
 const n=Number(q.value);
+
 if(!Number.isInteger(n)||n<1||n>o.quantity){
 message('Cantidad inválida.');
 return;
 }
+
 reservationBusy=true;
+
 b.disabled=true;
 q.disabled=true;
+
 try{
 await identity('customer');
-if(!confirm('¿Confirmar reserva por '+money(n*o.sale_price)+'?'))return;
+
+if(!confirm(
+'¿Confirmar reserva por '+money(n*o.sale_price)+'?'
+))return;
 
 const id=result(await db.rpc('reserve_offer',{
 p_offer_id:o.id,
@@ -579,8 +803,11 @@ p_quantity:n
 }));
 
 show('confirmation');
+
 const c=el('orderDetails');
+
 c.textContent='';
+
 text(c,'h3',o.title);
 text(c,'p','Cantidad: '+n);
 text(c,'p','Número de reserva: '+id);
@@ -590,7 +817,11 @@ const r=await db.from('orders')
 .select('total_amount')
 .eq('id',id).single();
 
-if(r.data)text(c,'p','Total: '+money(r.data.total_amount),'price');
+if(r.data){
+text(c,'p',
+'Total: '+money(r.data.total_amount),
+'price');
+}
 
 }catch(e){fail(e);}
 finally{
@@ -602,20 +833,34 @@ q.disabled=false;
 
 async function loadOrders(){
 show('orders');
+
 const list=el('ordersList');
+
 list.textContent='Cargando pedidos...';
+
 try{
 const {user}=await identity('customer');
+
 const rows=result(await db.from('orders')
 .select('id,offer_id,quantity,total_amount,status,offers(title)')
 .eq('customer_id',user.id)
 .order('created_at',{ascending:false}));
 
 list.textContent='';
+
 text(list,'p','Total de pedidos: '+rows.length);
-if(!rows.length)text(list,'p','Todavía no tienes pedidos.');
-rows.forEach(o=>renderOrder(list,o,o.offers?.title));
-}catch(e){list.textContent='';fail(e);}
+
+if(!rows.length){
+text(list,'p','Todavía no tienes pedidos.');
+}
+
+rows.forEach(o=>
+renderOrder(list,o,o.offers?.title));
+
+}catch(e){
+list.textContent='';
+fail(e);
+}
 }
 </script>
 </body>
