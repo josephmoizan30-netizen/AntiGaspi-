@@ -4,9 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>AntiGaspi - Resultado del pago</title>
+
+<title>AntiGaspi Chile - Resultado del pago</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
+
 * {
   box-sizing: border-box;
 }
@@ -23,7 +27,7 @@ header {
   color: white;
   padding: 25px;
   text-align: center;
-  font-size: 26px;
+  font-size: 27px;
   font-weight: bold;
 }
 
@@ -36,7 +40,7 @@ main {
 .card {
   background: white;
   padding: 30px;
-  border-radius: 18px;
+  border-radius: 20px;
   text-align: center;
   box-shadow: 0 4px 15px #00000015;
 }
@@ -44,39 +48,54 @@ main {
 .symbol {
   width: 80px;
   height: 80px;
-  margin: 20px auto;
+  margin: auto;
   border-radius: 50%;
   background: #b7791f;
   color: white;
-  font-size: 48px;
+  font-size: 45px;
   line-height: 80px;
+}
+
+h1 {
+  font-size: 27px;
+}
+
+.price {
+  font-size: 34px;
+  font-weight: bold;
+  margin: 20px 0;
 }
 
 .test {
   background: #fff3cd;
   padding: 12px;
   border-radius: 10px;
-}
-
-.price {
-  font-size: 36px;
   font-weight: bold;
-  color: #16743e;
 }
 
-.button {
+button, .button {
   display: block;
+  width: 100%;
+  border: none;
   background: #16743e;
   color: white;
   padding: 17px;
   border-radius: 12px;
+  font-size: 17px;
   text-decoration: none;
-  margin-top: 25px;
+  cursor: pointer;
+  margin-top: 12px;
 }
 
-.footer {
-  font-size: 14px;
-  color: #607568;
+.secondary {
+  background: #e8f3e8;
+  color: #174b36;
+}
+
+.small {
+  color: #66776c;
+  font-size: 13px;
+  margin-top: 20px;
 }
 
 </style>
@@ -90,35 +109,204 @@ main {
 
 <div class="card">
 
-<p class="test">MODO DE PRUEBA</p>
+  <p class="test">MODO DE PRUEBA</p>
 
-<div class="symbol" id="symbol">!</div>
+  <div id="symbol" class="symbol">…</div>
 
-<h1 id="title">Pago pendiente de verificar</h1>
+  <h1 id="title">Verificando pago...</h1>
 
-<p id="message">
-El resultado del pago todavía no ha sido confirmado.
-</p>
+  <p id="message">
+    Estamos verificando tu transacción.
+  </p>
 
-<p class="price" id="amount" hidden></p>
+  <div id="amount" class="price"></div>
 
-<p id="thanks" hidden>
-Gracias por salvar alimentos.
-</p>
+  <button id="refresh" class="secondary">
+    Actualizar estado
+  </button>
 
-<p>No se realizará ningún cobro real.</p>
+  <a class="button" href="./">
+    Volver a AntiGaspi
+  </a>
 
-<a class="button" href="./index.html">
-Volver a AntiGaspi
-</a>
-
-<p class="footer">
-Juntos reducimos el desperdicio de alimentos.
-</p>
+  <p class="small">
+    No se realizó ningún cobro real.
+  </p>
 
 </div>
 
 </main>
+
+<script>
+
+const db = window.supabase.createClient(
+  "https://umubnryqnnsdifmhyjxu.supabase.co",
+  "sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB"
+);
+
+const paymentId =
+  new URLSearchParams(window.location.search)
+    .get("payment_id");
+
+function showResult(
+  symbol,
+  color,
+  title,
+  message,
+  amount = null
+) {
+
+  const icon = document.getElementById("symbol");
+
+  icon.textContent = symbol;
+  icon.style.background = color;
+
+  document.getElementById("title")
+    .textContent = title;
+
+  document.getElementById("message")
+    .textContent = message;
+
+  document.getElementById("amount")
+    .textContent = amount === null
+      ? ""
+      : new Intl.NumberFormat("es-CL", {
+          style: "currency",
+          currency: "CLP"
+        }).format(amount) + " CLP";
+}
+
+async function checkPayment() {
+
+  const refresh =
+    document.getElementById("refresh");
+
+  refresh.disabled = true;
+
+  try {
+
+    if (
+      !paymentId ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId)
+    ) {
+
+      showResult(
+        "!",
+        "#b7791f",
+        "Pago no identificado",
+        "No pudimos identificar la transacción."
+      );
+
+      return;
+    }
+
+    const {
+      data: { user },
+      error: authError
+    } = await db.auth.getUser();
+
+    if (authError || !user) {
+
+      showResult(
+        "!",
+        "#b7791f",
+        "Inicia sesión",
+        "Debes iniciar sesión en AntiGaspi para consultar tu pago."
+      );
+
+      return;
+    }
+
+    const { data: payment, error } =
+      await db
+        .from("payments")
+        .select("id, order_id, amount, status")
+        .eq("id", paymentId)
+        .maybeSingle();
+
+    if (error || !payment) {
+
+      showResult(
+        "!",
+        "#b7791f",
+        "Pago no disponible",
+        "No pudimos consultar este pago."
+      );
+
+      return;
+    }
+
+    switch (payment.status) {
+
+      case "approved":
+
+        showResult(
+          "✓",
+          "#16743e",
+          "¡Pago exitoso!",
+          "Tu pago ha sido confirmado. Gracias por salvar alimentos.",
+          payment.amount
+        );
+
+        break;
+
+      case "rejected":
+
+        showResult(
+          "✕",
+          "#c62828",
+          "Pago rechazado",
+          "El pago no fue autorizado.",
+          payment.amount
+        );
+
+        break;
+
+      case "refunded":
+
+        showResult(
+          "↩",
+          "#16743e",
+          "Pago reembolsado",
+          "Tu pago ha sido reembolsado.",
+          payment.amount
+        );
+
+        break;
+
+      default:
+
+        showResult(
+          "…",
+          "#b7791f",
+          "Pago pendiente",
+          "Tu pago está pendiente de verificación. No realices otro pago.",
+          payment.amount
+        );
+    }
+
+  } catch {
+
+    showResult(
+      "!",
+      "#b7791f",
+      "Error de conexión",
+      "Intenta actualizar el estado de tu pago."
+    );
+
+  } finally {
+
+    refresh.disabled = false;
+
+  }
+}
+
+document.getElementById("refresh")
+  .addEventListener("click", checkPayment);
+
+checkPayment();
+
+</script>
 
 </body>
 </html>
