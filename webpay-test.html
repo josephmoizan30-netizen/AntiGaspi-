@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AntiGaspi - Webpay TEST</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #edf5ec;
+  color: #174b36;
+}
+header {
+  background: #16743e;
+  color: white;
+  padding: 25px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: bold;
+}
+main {
+  max-width: 450px;
+  margin: 30px auto;
+  padding: 20px;
+}
+.card {
+  background: white;
+  padding: 25px;
+  border-radius: 18px;
+  text-align: center;
+  box-shadow: 0 4px 15px #00000015;
+}
+.price {
+  font-size: 36px;
+  font-weight: bold;
+  color: #16743e;
+}
+.test {
+  background: #fff3cd;
+  padding: 12px;
+  border-radius: 10px;
+}
+button {
+  width: 100%;
+  padding: 17px;
+  border: none;
+  border-radius: 12px;
+  background: #16743e;
+  color: white;
+  font-size: 18px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+}
+#message {
+  overflow-wrap: anywhere;
+  margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<header>🌱 AntiGaspi Chile</header>
+
+<main>
+<div class="card">
+
+<p class="test">MODO DE PRUEBA</p>
+
+<h2>Pago seguro con Webpay</h2>
+
+<p>Canasta AntiGaspi</p>
+
+<p class="price">$3.000 CLP</p>
+
+<button id="payButton" onclick="pagar()">
+Pagar con Webpay
+</button>
+
+<p>No se realizará ningún cobro real.</p>
+
+<p id="message"></p>
+
+<a href="./index.html">Volver a AntiGaspi</a>
+
+</div>
+</main>
+
+<script>
+
+const client = window.supabase.createClient(
+  "https://umubnryqnnsdifmhyjxu.supabase.co",
+  "sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB"
+);
+
+async function pagar() {
+
+  const button = document.getElementById("payButton");
+  const message = document.getElementById("message");
+
+  button.disabled = true;
+  message.textContent = "Conectando con Webpay...";
+
+  try {
+
+    const { data: sessionData } =
+      await client.auth.getSession();
+
+    if (!sessionData.session) {
+      throw new Error(
+        "Inicia sesión en AntiGaspi antes de pagar."
+      );
+    }
+
+    const { data, error } =
+      await client.functions.invoke(
+        "webpay-create",
+        { body: {} }
+      );
+
+    if (error) {
+      throw error;
+    }
+
+    if (
+      !data ||
+      !data.success ||
+      data.mode !== "TEST" ||
+      data.amount !== 3000 ||
+      !data.token ||
+      !data.url
+    ) {
+      throw new Error("Transacción inválida");
+    }
+
+    const url = new URL(data.url);
+
+    if (
+      url.origin !==
+      "https://webpay3gint.transbank.cl"
+    ) {
+      throw new Error("URL no autorizada");
+    }
+
+    message.textContent =
+      "Redirigiendo a Webpay...";
+
+    const form = document.createElement("form");
+
+    form.method = "POST";
+    form.action = url.href;
+
+    const token = document.createElement("input");
+
+    token.type = "hidden";
+    token.name = "token_ws";
+    token.value = data.token;
+
+    form.appendChild(token);
+    document.body.appendChild(form);
+
+    form.submit();
+
+  } catch (error) {
+
+    message.textContent =
+      "Error: " + error.message;
+
+    button.disabled = false;
+
+  }
+
+}
+
+</script>
+
+</body>
+</html>
