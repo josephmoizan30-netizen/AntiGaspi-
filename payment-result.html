@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AntiGaspi - Resultado del pago</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #edf5ec;
+  color: #174b36;
+}
+
+header {
+  background: #16743e;
+  color: white;
+  padding: 25px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: bold;
+}
+
+main {
+  max-width: 450px;
+  margin: 30px auto;
+  padding: 20px;
+}
+
+.card {
+  background: white;
+  padding: 30px;
+  border-radius: 18px;
+  text-align: center;
+  box-shadow: 0 4px 15px #00000015;
+}
+
+.symbol {
+  width: 80px;
+  height: 80px;
+  margin: 20px auto;
+  border-radius: 50%;
+  background: #b7791f;
+  color: white;
+  font-size: 48px;
+  line-height: 80px;
+}
+
+.test {
+  background: #fff3cd;
+  padding: 12px;
+  border-radius: 10px;
+}
+
+.price {
+  font-size: 36px;
+  font-weight: bold;
+  color: #16743e;
+}
+
+.button {
+  display: block;
+  background: #16743e;
+  color: white;
+  padding: 17px;
+  border-radius: 12px;
+  text-decoration: none;
+  margin-top: 25px;
+}
+
+.footer {
+  font-size: 14px;
+  color: #607568;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>🌱 AntiGaspi Chile</header>
+
+<main>
+
+<div class="card">
+
+<p class="test">MODO DE PRUEBA</p>
+
+<div class="symbol" id="symbol">!</div>
+
+<h1 id="title">Pago pendiente de verificar</h1>
+
+<p id="message">
+El resultado del pago todavía no ha sido confirmado.
+</p>
+
+<p class="price" id="amount" hidden></p>
+
+<p id="thanks" hidden>
+Gracias por salvar alimentos.
+</p>
+
+<p>No se realizará ningún cobro real.</p>
+
+<a class="button" href="./index.html">
+Volver a AntiGaspi
+</a>
+
+<p class="footer">
+Juntos reducimos el desperdicio de alimentos.
+</p>
+
+</div>
+
+</main>
+
+</body>
+</html>
