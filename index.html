@@ -1,6 +1,17 @@
 
 <!DOCTYPE html>
-<html lang="es">
+
+<script>
+window.addEventListener("error", function(e) {
+  alert("ERROR JS: " + e.message +
+  " | Linea: " + e.lineno);
+});
+
+window.addEventListener("unhandledrejection", function(e) {
+  alert("ERROR: " + String(e.reason));
+});
+</script>
+ lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
