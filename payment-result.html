@@ -4,309 +4,70 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-
 <title>AntiGaspi Chile - Resultado del pago</title>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 <style>
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  font-family: Arial, sans-serif;
-  background: #edf5ec;
-  color: #174b36;
-}
-
-header {
-  background: #16743e;
-  color: white;
-  padding: 25px;
-  text-align: center;
-  font-size: 27px;
-  font-weight: bold;
-}
-
-main {
-  max-width: 450px;
-  margin: 30px auto;
-  padding: 20px;
-}
-
-.card {
-  background: white;
-  padding: 30px;
-  border-radius: 20px;
-  text-align: center;
-  box-shadow: 0 4px 15px #00000015;
-}
-
-.symbol {
-  width: 80px;
-  height: 80px;
-  margin: auto;
-  border-radius: 50%;
-  background: #b7791f;
-  color: white;
-  font-size: 45px;
-  line-height: 80px;
-}
-
-h1 {
-  font-size: 27px;
-}
-
-.price {
-  font-size: 34px;
-  font-weight: bold;
-  margin: 20px 0;
-}
-
-.test {
-  background: #fff3cd;
-  padding: 12px;
-  border-radius: 10px;
-  font-weight: bold;
-}
-
-button, .button {
-  display: block;
-  width: 100%;
-  border: none;
-  background: #16743e;
-  color: white;
-  padding: 17px;
-  border-radius: 12px;
-  font-size: 17px;
-  text-decoration: none;
-  cursor: pointer;
-  margin-top: 12px;
-}
-
-.secondary {
-  background: #e8f3e8;
-  color: #174b36;
-}
-
-.small {
-  color: #66776c;
-  font-size: 13px;
-  margin-top: 20px;
-}
-
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#edf5ec;color:#174b36}header{background:#16743e;color:white;padding:25px;text-align:center;font-size:27px;font-weight:bold}main{max-width:450px;margin:30px auto;padding:20px}.card{background:white;padding:30px;border-radius:20px;text-align:center;box-shadow:0 4px 15px #00000015}.symbol{width:80px;height:80px;margin:auto;border-radius:50%;background:#b7791f;color:white;font-size:45px;line-height:80px}h1{font-size:27px}.price{font-size:34px;font-weight:bold;margin:20px 0}.test{background:#fff3cd;padding:12px;border-radius:10px;font-weight:bold}button,.button{display:block;width:100%;border:none;background:#16743e;color:white;padding:17px;border-radius:12px;font-size:17px;text-decoration:none;cursor:pointer;margin-top:12px}.secondary{background:#e8f3e8;color:#174b36}button:disabled{opacity:.6;cursor:wait}.small{color:#52665a;font-size:13px;margin-top:20px}#feedback{min-height:2em;font-size:14px;line-height:1.5}#feedback.error{color:#a12626}
 </style>
 </head>
-
 <body>
-
 <header>🌱 AntiGaspi Chile</header>
-
-<main>
-
-<div class="card">
-
-  <p class="test">MODO DE PRUEBA</p>
-
-  <div id="symbol" class="symbol">…</div>
-
-  <h1 id="title">Verificando pago...</h1>
-
-  <p id="message">
-    Estamos verificando tu transacción.
-  </p>
-
-  <div id="amount" class="price"></div>
-
-  <button id="refresh" class="secondary">
-    Actualizar estado
-  </button>
-
-  <a class="button" href="./">
-    Volver a AntiGaspi
-  </a>
-
-  <p class="small">
-    No se realizó ningún cobro real.
-  </p>
-
-</div>
-
-</main>
-
+<main><div class="card">
+<p class="test">MODO DE PRUEBA</p>
+<div id="symbol" class="symbol" aria-hidden="true">…</div>
+<div aria-live="polite"><h1 id="title">Verificando pago...</h1><p id="message">Estamos verificando tu transacción.</p><div id="amount" class="price"></div></div>
+<button id="refresh" type="button" class="secondary">Actualizar estado</button>
+<p id="feedback" role="status"></p>
+<p id="last" class="small"></p>
+<a class="button" href="./">Volver a AntiGaspi</a>
+<p class="small">No se realizó ningún cobro real.</p>
+</div></main>
 <script>
-
-const db = window.supabase.createClient(
-  "https://umubnryqnnsdifmhyjxu.supabase.co",
-  "sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB"
-);
-
-const paymentId =
-  new URLSearchParams(window.location.search)
-    .get("payment_id");
-
-function showResult(
-  symbol,
-  color,
-  title,
-  message,
-  amount = null
-) {
-
-  const icon = document.getElementById("symbol");
-
-  icon.textContent = symbol;
-  icon.style.background = color;
-
-  document.getElementById("title")
-    .textContent = title;
-
-  document.getElementById("message")
-    .textContent = message;
-
-  document.getElementById("amount")
-    .textContent = amount === null
-      ? ""
-      : new Intl.NumberFormat("es-CL", {
-          style: "currency",
-          currency: "CLP"
-        }).format(amount) + " CLP";
+'use strict';
+const el=id=>document.getElementById(id);
+const paymentId=new URLSearchParams(location.search).get('payment_id');
+let db, busy=false, timer=null, lastStatus=null;
+function showResult(symbol,color,title,message,amount=null){
+ el('symbol').textContent=symbol;el('symbol').style.background=color;
+ el('title').textContent=title;el('message').textContent=message;
+ el('amount').textContent=amount===null?'':new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'}).format(amount)+' CLP';
 }
-
-async function checkPayment() {
-
-  const refresh =
-    document.getElementById("refresh");
-
-  refresh.disabled = true;
-
-  try {
-
-    if (
-      !paymentId ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId)
-    ) {
-
-      showResult(
-        "!",
-        "#b7791f",
-        "Pago no identificado",
-        "No pudimos identificar la transacción."
-      );
-
-      return;
-    }
-
-    const {
-      data: { user },
-      error: authError
-    } = await db.auth.getUser();
-
-    if (authError || !user) {
-
-      showResult(
-        "!",
-        "#b7791f",
-        "Inicia sesión",
-        "Debes iniciar sesión en AntiGaspi para consultar tu pago."
-      );
-
-      return;
-    }
-
-    const { data: payment, error } =
-      await db
-        .from("payments")
-        .select("id, order_id, amount, status")
-        .eq("id", paymentId)
-        .maybeSingle();
-
-    if (error || !payment) {
-
-      showResult(
-        "!",
-        "#b7791f",
-        "Pago no disponible",
-        "No pudimos consultar este pago."
-      );
-
-      return;
-    }
-
-    switch (payment.status) {
-
-      case "approved":
-
-        showResult(
-          "✓",
-          "#16743e",
-          "¡Pago exitoso!",
-          "Tu pago ha sido confirmado. Gracias por salvar alimentos.",
-          payment.amount
-        );
-
-        break;
-
-      case "rejected":
-
-        showResult(
-          "✕",
-          "#c62828",
-          "Pago rechazado",
-          "El pago no fue autorizado.",
-          payment.amount
-        );
-
-        break;
-
-      case "refunded":
-
-        showResult(
-          "↩",
-          "#16743e",
-          "Pago reembolsado",
-          "Tu pago ha sido reembolsado.",
-          payment.amount
-        );
-
-        break;
-
-      default:
-
-        showResult(
-          "…",
-          "#b7791f",
-          "Pago pendiente",
-          "Tu pago está pendiente de verificación. No realices otro pago.",
-          payment.amount
-        );
-    }
-
-  } catch {
-
-    showResult(
-      "!",
-      "#b7791f",
-      "Error de conexión",
-      "Intenta actualizar el estado de tu pago."
-    );
-
-  } finally {
-
-    refresh.disabled = false;
-
+function feedback(message,error=false){el('feedback').textContent=message;el('feedback').classList.toggle('error',error);}
+function schedule(){clearTimeout(timer);if(lastStatus==='pending'&&!document.hidden)timer=setTimeout(checkPayment,30000);}
+async function checkPayment(){
+ if(busy)return;busy=true;clearTimeout(timer);
+ const refresh=el('refresh');refresh.disabled=true;refresh.textContent='Verificando...';feedback('Consultando el estado en AntiGaspi…');
+ try{
+  if(!paymentId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId)){
+   lastStatus=null;showResult('!','#b7791f','Pago no identificado','No pudimos identificar la transacción.');feedback('Consulta tus pedidos en AntiGaspi.',true);return;
   }
+  if(!db){if(!window.supabase)throw new Error('SDK unavailable');db=window.supabase.createClient('https://umubnryqnnsdifmhyjxu.supabase.co','sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB');}
+  const {data:{user},error:authError}=await db.auth.getUser();
+  if(authError||!user){
+   if(authError&&authError.name==='AuthRetryableFetchError')throw authError;
+   lastStatus=null;showResult('!','#b7791f','Inicia sesión','Debes iniciar sesión en AntiGaspi para consultar tu pago.');feedback('Vuelve a AntiGaspi e inicia sesión.',true);return;
+  }
+  const {data:payment,error}=await db.from('payments').select('id, order_id, amount, status').eq('id',paymentId).abortSignal(AbortSignal.timeout(15000)).maybeSingle();
+  if(error)throw error;
+  if(!payment){lastStatus=null;showResult('!','#b7791f','Pago no disponible','No pudimos consultar este pago.');feedback('Consulta tus pedidos en AntiGaspi.',true);return;}
+  lastStatus=payment.status;
+  switch(lastStatus){
+   case 'approved':showResult('✓','#16743e','¡Pago exitoso!','Tu pago ha sido confirmado. Gracias por salvar alimentos.',payment.amount);break;
+   case 'rejected':showResult('✕','#c62828','Pago rechazado','El pago no fue autorizado.',payment.amount);break;
+   case 'refunded':showResult('↩','#16743e','Pago reembolsado','Tu pago ha sido reembolsado.',payment.amount);break;
+   case 'pending':showResult('…','#b7791f','Pago pendiente','Tu pago sigue pendiente de verificación. No realices otro pago.',payment.amount);break;
+   default:showResult('!','#b7791f','Estado por verificar','Consulta tus pedidos. No realices otro pago.',payment.amount);
+  }
+  el('last').textContent='Última consulta exitosa: '+new Date().toLocaleString('es-CL',{timeZone:'America/Santiago'})+' (Chile continental)';
+  feedback(lastStatus==='pending'?'Estado consultado. Se volverá a consultar en 30 segundos mientras esta página esté visible.':'Estado actualizado.');
+ }catch(e){
+  if(!lastStatus)showResult('!','#b7791f','No se pudo consultar','Intenta actualizar el estado de tu pago. No realices otro pago.');
+  feedback('No se pudo actualizar. Intenta nuevamente. El último estado consultado puede no estar actualizado.',true);
+ }finally{busy=false;refresh.disabled=false;refresh.textContent='Actualizar estado';schedule();}
 }
-
-document.getElementById("refresh")
-  .addEventListener("click", checkPayment);
-
+el('refresh').addEventListener('click',checkPayment);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else if(lastStatus==='pending')checkPayment();});
 checkPayment();
-
 </script>
-
 </body>
 </html>
