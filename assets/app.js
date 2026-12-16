@@ -1,0 +1,231 @@
+'use strict';
+const {dbUrl: URL_DB, publicKey: PUBLIC_KEY, uuid, validAmount, UserError,
+    errorMessage, validatePaymentResponse, withTimeout, validatePayments} = AntiGaspiSecurity;
+const el=id=>document.getElementById(id),val=id=>el(id).value.trim();
+function message(t){el('message').textContent=t;}
+function show(page){document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);message('');}
+function openSignup(role){show('signup');el('role').value=role;}
+function text(parent,tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;parent.appendChild(n);return n;}
+function card(parent){const n=document.createElement('div');n.className='card';parent.appendChild(n);return n;}
+function money(v){return '$'+Number(v).toLocaleString('es-CL');}
+function date(v){return new Date(v).toLocaleString('es-CL',{timeZone:'America/Santiago'});}
+function savings(original,sale){const a=Number(original),b=Number(sale);return Number.isFinite(a)&&Number.isFinite(b)&&a>0&&b>0&&b<a?a-b:0;}
+function discount(a,b){const s=savings(a,b);return s>0?Math.round(s/Number(a)*100):0;}
+function renderPrices(parent,o){const s=savings(o.original_price,o.sale_price);if(s>0){const row=document.createElement('div');row.className='price-row';parent.appendChild(row);text(row,'span',money(o.original_price),'old');const p=discount(o.original_price,o.sale_price);if(p>0)text(row,'span','-'+p+' %','discount');}text(parent,'p',money(o.sale_price),'price');if(s>0)text(parent,'p','¡Ahorras '+money(s)+' por pack!','savings');return s;}
+function updateDiscountPreview(){const a=Number(val('originalPrice')),b=Number(val('salePrice')),s=savings(a,b),p=el('discountPreview');p.hidden=s<=0;p.textContent=s>0?'Descuento: '+discount(a,b)+' % | Ahorro por pack: '+money(s):'';}
+function statusLabel(s){return ({pending:'Pendiente de pago',paid:'Pagado',cancelled:'Cancelado',canceled:'Cancelado',expired:'Expirado',completed:'Completado',collected:'Retirado'})[s]||s;}
+function result(r){if(r.error)throw r.error;return r.data;}
+function fail(e){message(errorMessage(e));}
+let db, authRevision=0, authUserId;
+function assertCurrent(revision,userId){
+    if(revision!==authRevision || (userId!==undefined && authUserId!==userId)){
+        throw new UserError('La sesión cambió. Vuelve a iniciar sesión.');
+    }
+}
+async function identity(role){
+    const revision=authRevision;
+    const {data,error}=await db.auth.getUser();
+    if(error||!data?.user) {
+        if(revision===authRevision){clearPrivate();show('login');}
+        throw new UserError('Debes iniciar sesión.');
+    }
+    const user=data.user;
+    if(authUserId===undefined && revision===authRevision) authUserId=user.id;
+    assertCurrent(revision,user.id);
+    const profile=result(await db.from('profiles').select('full_name,role').eq('id',user.id).single());
+    assertCurrent(revision,user.id);
+    if(!['customer','merchant'].includes(profile?.role)||(role&&profile.role!==role))
+        throw new UserError('Acceso no autorizado.');
+    return {user,profile,revision};
+}
+function bindForm(id,action){el(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;try{await action();}catch(err){fail(err);}finally{b.disabled=b.id==='publishButton'&&el('offerBusiness').options.length===0;}});}
+async function account(){try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);const m=profile.role==='merchant';show(m?'merchant':'dashboard');const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');}catch(e){fail(e);}}
+function clearPrivate(){
+    ['profile','merchantProfile','businessList','myOfferList','receivedList','ordersList','orderDetails','offerBusiness'].forEach(id=>el(id).textContent='');
+    ['signupForm','loginForm','businessForm','offerForm'].forEach(id=>el(id).reset());
+    el('publishButton').disabled=true;
+    updateDiscountPreview();
+}
+async function logout(){try{result(await db.auth.signOut());clearPrivate();show('home');message('Sesión cerrada.');}catch(e){fail(e);}}
+async function ownBusinesses(){
+    const {user,revision}=await identity('merchant');
+    const rows=result(await db.from('businesses').select('id,name,description,address,city,is_active').eq('owner_id',user.id));
+    assertCurrent(revision,user.id);
+    return rows;
+}
+async function loadBusinesses(){show('businesses');const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');});}catch(e){list.textContent='';fail(e);}}
+async function openOfferForm(){show('publish');const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
+async function merchantOffers(){show('myOffers');const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
+async function merchantOrders(sales){show('receivedOrders');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.eq('status','paid');const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos con estado Pagado');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title));}catch(e){list.textContent='';fail(e);}}
+const cancellingOrders=new Set(),payingOrders=new Set();
+async function ownedPendingOrder(id, context){
+    if(!uuid(id)) throw new UserError('Pedido no válido.');
+    const order=result(await db.from('orders').select('id,total_amount,status').eq('id',id).eq('customer_id',context.user.id).single());
+    assertCurrent(context.revision,context.user.id);
+    if(order?.id!==id||order.status!=='pending'||!validAmount(order.total_amount))
+        throw new UserError('El pedido ya no está pendiente o su importe no es válido.');
+    return order;
+}
+async function paymentRows(id, context){
+    assertCurrent(context.revision,context.user.id);
+    const rows=result(await db.from('payments').select('id,order_id,amount,status,orders!inner(customer_id)')
+        .eq('order_id',id).eq('orders.customer_id',context.user.id));
+    assertCurrent(context.revision,context.user.id);
+    return validatePayments(rows,id,context.user.id);
+}
+function renderOrder(list,o,title,context=null){const c=card(list);text(c,'h3',title||'Oferta no disponible');text(c,'p','Cantidad: '+o.quantity);text(c,'p','Número de reserva: '+o.id);text(c,'p','Total: '+money(o.total_amount),'price');const s=text(c,'span',statusLabel(o.status),'status');if(['pending','cancelled','canceled','expired'].includes(o.status))s.classList.add(o.status);if(context&&o.status==='pending')addPaymentControls(c,o,true,context);}
+async function addPaymentControls(c,o,allowCancel,context){
+    const area=document.createElement('div');c.appendChild(area);
+    text(area,'p','WEBPAY — MODO DE PRUEBA. Sin cobro real.','test');
+    const info=text(area,'p','Consultando estado del pago...');
+    try{
+        const rows=await paymentRows(o.id,context);
+        const active=rows.find(p=>p.status!=='rejected');
+        if(active){
+            info.textContent='Existe un pago registrado. Consulta su estado antes de continuar.';
+            const b=text(area,'button','Consultar estado del pago');
+            b.onclick=()=>{
+                try{assertCurrent(context.revision,context.user.id);location.assign('./payment-result.html?payment_id='+encodeURIComponent(active.id));}
+                catch(e){fail(e);}
+            };
+            return;
+        }
+        info.textContent='';
+        const b=text(area,'button','Pagar con Webpay (TEST)','webpay');
+        const cancel=allowCancel?text(area,'button','Cancelar reserva','danger'):null;
+        b.onclick=()=>startPayment(o,b,cancel,info,context);
+        if(cancel)cancel.onclick=()=>cancelOrder(o,cancel,b,info,context);
+    }catch(e){info.textContent='No se pudo verificar el pago. Actualiza Mis pedidos antes de continuar.';}
+}
+function refreshAfterOperation(info){
+    info.textContent='No se pudo confirmar el resultado. Actualiza Mis pedidos y verifica el estado antes de repetir la operación.';
+    const refresh=text(info.parentNode,'button','Actualizar Mis pedidos');
+    refresh.onclick=loadOrders;
+}
+async function cancelOrder(o,b,pay,info,context){
+    if(cancellingOrders.has(o.id)||payingOrders.has(o.id)||o.status!=='pending'||!uuid(o.id))return;
+    if(!confirm('¿Estás seguro de que deseas cancelar esta reserva?'))return;
+    cancellingOrders.add(o.id);b.disabled=true;if(pay)pay.disabled=true;b.textContent='Cancelando...';
+    try{
+        assertCurrent(context.revision,context.user.id);
+        const current=await identity('customer');
+        assertCurrent(context.revision,current.user.id);
+        await ownedPendingOrder(o.id,current);
+        if((await paymentRows(o.id,current)).some(p=>p.status!=='rejected'))
+            throw new UserError('Existe un pago en proceso. Consulta su estado.');
+        if(result(await db.rpc('cancel_order',{p_order_id:o.id}))!==true)
+            throw new UserError('No se pudo cancelar la reserva.');
+        assertCurrent(context.revision,context.user.id);
+        o.status='cancelled';
+        const loaded=await loadOrders();
+        assertCurrent(context.revision,context.user.id);
+        message(loaded?'✅ Reserva cancelada correctamente. El stock ha sido restaurado.':'Reserva cancelada. Actualiza tus pedidos.');
+    }catch(e){if(context.revision===authRevision){refreshAfterOperation(info);fail(e);}}
+    finally{cancellingOrders.delete(o.id);}
+}
+async function startPayment(o,b,cancel,info,context){
+    if(payingOrders.has(o.id)||cancellingOrders.has(o.id)||!uuid(o.id))return;
+    if(!confirm('¿Continuar a Webpay TEST? No se realizará un cobro real.'))return;
+    payingOrders.add(o.id);b.disabled=true;if(cancel)cancel.disabled=true;b.textContent='Preparando Webpay...';
+    try{
+        assertCurrent(context.revision,context.user.id);
+        const current=await identity('customer');
+        assertCurrent(context.revision,current.user.id);
+        const order=await ownedPendingOrder(o.id,current);
+        if((await paymentRows(o.id,current)).some(p=>p.status!=='rejected'))
+            throw new UserError('Ya existe un pago. Consulta su estado.');
+        const {session}=result(await db.auth.getSession());
+        assertCurrent(context.revision,context.user.id);
+        if(!session?.access_token||session.user.id!==current.user.id)
+            throw new UserError('Inicia sesión nuevamente.');
+        const p=await withTimeout(async signal=>{
+            const response=await fetch(URL_DB+'/functions/v1/webpay-create',{
+                method:'POST',redirect:'error',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal,
+                headers:{Authorization:'Bearer '+session.access_token,apikey:PUBLIC_KEY,'Content-Type':'application/json'},
+                body:JSON.stringify({order_id:order.id})});
+            if(!response.ok)throw new UserError('No se pudo iniciar Webpay. Consulta el estado de tu pedido.');
+            return await response.json();
+        });
+        const target=validatePaymentResponse(p,order);
+        assertCurrent(context.revision,context.user.id);
+        const form=document.createElement('form');
+        form.method='POST';form.action=target;
+        const token=document.createElement('input');token.type='hidden';token.name='token_ws';token.value=p.token;
+        form.appendChild(token);document.body.appendChild(form);form.submit();
+    }catch(e){
+        if(context.revision===authRevision){refreshAfterOperation(info);b.textContent='Pago sin confirmar';fail(e);}
+    }finally{payingOrders.delete(o.id);}
+}
+async function loadOffers(){show('offers');const list=el('offerList');list.textContent='Cargando ofertas...';try{const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,businesses!inner(is_active)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));list.textContent='';if(!rows.length)text(list,'p','No hay ofertas disponibles.');rows.forEach(o=>{const c=card(list);text(c,'h2',o.title);text(c,'p',o.description||'');const saved=renderPrices(c,o);text(c,'p','Disponibles: '+o.quantity);text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});}catch(e){list.textContent='';fail(e);}}
+let reservationBusy=false;
+async function reserve(o,q,b){
+    if(reservationBusy)return;
+    const n=Number(q.value);
+    if(!uuid(o.id)||!Number.isSafeInteger(n)||n<1||n>o.quantity){message('Cantidad inválida.');return;}
+    reservationBusy=true;b.disabled=true;q.disabled=true;
+    let context, attempted=false;
+    try{
+        context=await identity('customer');
+        if(!confirm('¿Confirmar reserva por '+money(n*o.sale_price)+'?'))return;
+        assertCurrent(context.revision,context.user.id);
+        attempted=true;
+        const reservedId=result(await db.rpc('reserve_offer',{p_offer_id:o.id,p_quantity:n}));
+        assertCurrent(context.revision,context.user.id);
+        if(!uuid(reservedId))throw new UserError('No se pudo confirmar la reserva.');
+        const r=result(await db.from('orders').select('id,total_amount,status').eq('id',reservedId).eq('customer_id',context.user.id).single());
+        assertCurrent(context.revision,context.user.id);
+        if(r?.id!==reservedId||!validAmount(r.total_amount))throw new UserError('No se pudo confirmar la reserva.');
+        show('confirmation');
+        const c=el('orderDetails');c.textContent='';
+        text(c,'h3',o.title);text(c,'p','Cantidad: '+n);text(c,'p','Número de reserva: '+reservedId);
+        text(c,'p','Total: '+money(r.total_amount),'price');
+        el('confirmationStatus').textContent=r.status==='pending'?'Tu pedido está pendiente de pago.':'Estado: '+statusLabel(r.status);
+        if(r.status==='pending')await addPaymentControls(c,r,false,context);
+    }catch(e){
+        if(!context||context.revision===authRevision){
+            fail(e);
+            if(attempted){await loadOrders();if(context.revision===authRevision)message('La reserva no se pudo confirmar. Revisa Mis pedidos antes de reservar otra vez.');}
+        }
+    }finally{reservationBusy=false;b.disabled=false;q.disabled=false;}
+}
+async function loadOrders(){
+    show('orders');const list=el('ordersList');list.textContent='Cargando pedidos...';
+    try{
+        const context=await identity('customer');
+        const rows=result(await db.from('orders').select('id,offer_id,quantity,total_amount,status,offers(title)')
+            .eq('customer_id',context.user.id).order('created_at',{ascending:false}));
+        assertCurrent(context.revision,context.user.id);
+        list.textContent='';text(list,'p','Total de pedidos: '+rows.length);
+        if(!rows.length)text(list,'p','Todavía no tienes pedidos.');
+        rows.forEach(o=>renderOrder(list,o,o.offers?.title,context));return true;
+    }catch(e){list.textContent='';fail(e);return false;}
+}
+function bindNavigation(){
+    const actions={offers:loadOffers,'signup-customer':()=>openSignup('customer'),
+        'signup-merchant':()=>openSignup('merchant'),login:()=>show('login'),account,
+        home:()=>show('home'),orders:loadOrders,logout,businesses:loadBusinesses,publish:openOfferForm,
+        'merchant-offers':merchantOffers,'merchant-orders':()=>merchantOrders(false),'merchant-sales':()=>merchantOrders(true)};
+    document.querySelectorAll('button[data-action]').forEach(b=>{
+        const action=actions[b.dataset.action];
+        if(action)b.addEventListener('click',action);
+    });
+}
+function init(){
+    db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
+    bindNavigation();el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
+bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname,data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
+bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
+bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});
+bindForm('offerForm',async()=>{const revision=authRevision,rows=await ownBusinesses(),business=rows.find(b=>b.id===val('offerBusiness')&&b.is_active);assertCurrent(revision);if(!business)throw new UserError('Comercio no autorizado.');const original=Number(val('originalPrice')),sale=Number(val('salePrice')),quantity=Number(val('offerQuantity')),start=new Date(val('pickupStart')),end=new Date(val('pickupEnd'));if(![original,sale,quantity].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647)||sale>=original)throw new UserError('Revisa los precios y la cantidad.');if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end<=new Date())throw new UserError('Horario de retiro inválido.');result(await db.from('offers').insert({business_id:business.id,title:val('offerTitle'),description:val('offerDescription'),original_price:original,sale_price:sale,quantity,pickup_start:start.toISOString(),pickup_end:end.toISOString(),is_active:true}));assertCurrent(revision);el('offerForm').reset();updateDiscountPreview();await merchantOffers();message('Oferta publicada correctamente.');});
+db.auth.onAuthStateChange((event,session)=>{
+        const next=session?.user?.id??null;
+        const previous=authUserId;
+        if(previous!==undefined&&previous!==next){
+            authRevision++;clearPrivate();show('home');
+        }else if(next===null){clearPrivate();if(event==='SIGNED_OUT')show('home');}
+        authUserId=next;
+        el('accountButton').hidden=!next;
+    });
+}
+try{init();}catch(e){message('No se pudo iniciar AntiGaspi. Actualiza la página.');}
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
