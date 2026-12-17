@@ -1,0 +1,39 @@
+name: AntiGaspi isolated security tests
+on:
+  push:
+    branches:
+      - develop/security
+
+permissions:
+  contents: read
+
+jobs:
+  security-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test frontend and payment decision logic
+        run: node --test tests/*.test.cjs
+      - name: Test SQL in disposable PostgreSQL 17
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$PG_CONTAINER" mkdir -p /tmp/antigaspi/tests /tmp/antigaspi/supabase/migrations-drafts
+          docker cp tests/abandoned-test-payment.psql "$PG_CONTAINER":/tmp/antigaspi/tests/
+          docker cp supabase/migrations-drafts/close-abandoned-test-payment.sql "$PG_CONTAINER":/tmp/antigaspi/supabase/migrations-drafts/
+          docker exec "$PG_CONTAINER" createdb -U postgres antigaspi_disposable_test
+          docker exec "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 -d antigaspi_disposable_test -f /tmp/antigaspi/tests/abandoned-test-payment.psql
