@@ -175,3 +175,36 @@ test('mobile map opens on demand, groups offers, filters, zooms, and does not se
   await click(p,'offers','← Volver al inicio');assert.equal(await p.locator('#mapPanel').isVisible(),false);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
+
+test('native browser Back returns to previous public screen, restores city and forgets GPS',async t=>{
+  const {page:p,unexpected,errors}=await mobile(t);
+  await click(p,'home','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');
+  await p.locator('#cityFilter').fill('Santiago');
+  await p.locator('#nearbyButton').click();await contains(p,'#offerList','km en línea recta');
+  await click(p,'offers','← Volver al inicio');await p.locator('#home').waitFor();
+  await p.goBack();await contains(p,'#offerList','Pack ficticio');assert.equal(await p.locator('#cityFilter').inputValue(),'Santiago');assert.equal(await p.locator('#offerList .distance').count(),0);
+  await p.goBack();await p.locator('#home').waitFor();
+  await click(p,'home','Soy comerciante');assert.equal(await p.locator('#role').inputValue(),'merchant');
+  await p.goBack();await p.locator('#home').waitFor();
+  await p.goForward();await p.locator('#signup').waitFor();assert.equal(await p.locator('#role').inputValue(),'merchant');
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+test('native Back restores authenticated screens and sales view but never reopens signed-out account',async t=>{
+  const {page:p,unexpected,errors}=await mobile(t);
+  await login(p,'cliente@example.invalid');await p.locator('#dashboard').waitFor();
+  await click(p,'dashboard','📦 Mis pedidos');await p.locator('#orders').waitFor();
+  await p.goBack();await contains(p,'#profile','Cuenta cliente');
+  await click(p,'dashboard','Cerrar sesión');await p.locator('#home').waitFor();
+  await login(p,'comerciante@example.invalid');await p.locator('#merchant').waitFor();
+  await click(p,'merchant','📋 Pedidos recibidos');await contains(p,'#receivedTitle','Pedidos recibidos');
+  await click(p,'receivedOrders','← Volver a mi cuenta');await p.locator('#merchant').waitFor();
+  await click(p,'merchant','💰 Mis ventas');await contains(p,'#receivedTitle','Mis ventas');
+  await p.goBack();await contains(p,'#merchantProfile','Cuenta comerciante');
+  await p.goBack();await contains(p,'#receivedTitle','Pedidos recibidos');
+  await p.goForward();await contains(p,'#merchantProfile','Cuenta comerciante');
+  await p.goForward();await contains(p,'#receivedTitle','Mis ventas');
+  await p.goBack();await p.locator('#merchant').waitFor();await click(p,'merchant','Cerrar sesión');
+  await p.locator('#home').waitFor();await p.goBack();await p.locator('#home').waitFor();
+  assert.equal(await p.locator('#merchantProfile').textContent(),'');
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});

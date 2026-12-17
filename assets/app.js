@@ -3,8 +3,49 @@ const {dbUrl: URL_DB, publicKey: PUBLIC_KEY, uuid, validAmount, UserError,
     errorMessage, validatePaymentResponse, withTimeout, validatePayments} = AntiGaspiSecurity;
 const el=id=>document.getElementById(id),val=id=>el(id).value.trim();
 function message(t){el('message').textContent=t;}
-function show(page){if(page!=='notifications')stopNotifications();if(page!=='offers')resetNearby();document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);message('');}
-function openSignup(role){show('signup');el('role').value=role;}
+// The app is a single document: record screen transitions so Android Back works.
+// Never put credentials, GPS, order IDs, or payment data into browser history.
+let currentPage='home',currentVariant='',navigationRevision=0,cityDraft='';
+const navigationSession=Math.random().toString(36).slice(2);
+const publicPages=new Set(['home','signup','login','offers']);
+function show(page,mode='push',variant=''){
+    const changed=page!==currentPage||variant!==currentVariant;
+    if(currentPage==='offers'&&page!=='offers')cityDraft=val('cityFilter');
+    if(changed)navigationRevision++;
+    currentPage=page;currentVariant=variant;
+    if(page!=='notifications')stopNotifications();
+    if(page!=='offers')resetNearby();
+    document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);
+    message('');
+    if(typeof history!=='undefined'){
+        const state={antiGaspi:true,page,variant,session:navigationSession,revision:authRevision};
+        if(mode==='replace')history.replaceState(state,'');
+        else if(changed)history.pushState(state,'');
+    }
+}
+function openSignup(role,mode='push'){show('signup',mode,role);el('role').value=role;}
+function restoreNavigation(state){
+    navigationRevision++; // invalidate async navigation/payment preparation from the previous screen
+    if(!state?.antiGaspi){show('home','replace');return;}
+    const {page,variant}=state;
+    if(!publicPages.has(page)&&(!authUserId||state.session!==navigationSession||state.revision!==authRevision)){
+        show('home','replace');return;
+    }
+    switch(page){
+        case 'home':case 'login':show(page,'replace');break;
+        case 'signup':openSignup(variant==='merchant'?'merchant':'customer','replace');break;
+        case 'offers':loadOffers('replace');break;
+        case 'dashboard':case 'merchant':account('replace');break;
+        case 'businesses':loadBusinesses('replace');break;
+        case 'publish':openOfferForm('replace');break;
+        case 'myOffers':merchantOffers('replace');break;
+        case 'receivedOrders':merchantOrders(variant==='sales','replace');break;
+        case 'notifications':openNotifications('replace');break;
+        // Never restore a stale payment/receipt confirmation or repeat a reservation.
+        case 'confirmation':case 'orders':loadOrders('replace');break;
+        default:show('home','replace');
+    }
+}
 function text(parent,tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;parent.appendChild(n);return n;}
 function card(parent){const n=document.createElement('div');n.className='card';parent.appendChild(n);return n;}
 function money(v){return '$'+Number(v).toLocaleString('es-CL');}
@@ -28,7 +69,7 @@ async function identity(role){
     const revision=authRevision;
     const {data,error}=await db.auth.getUser();
     if(error||!data?.user) {
-        if(revision===authRevision){clearPrivate();show('login');}
+        if(revision===authRevision){clearPrivate();show('login','replace');}
         throw new UserError('Debes iniciar sesión.');
     }
     const user=data.user;
@@ -41,7 +82,7 @@ async function identity(role){
     return {user,profile,revision};
 }
 function bindForm(id,action){el(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;try{await action();}catch(err){fail(err);}finally{b.disabled=b.id==='publishButton'&&el('offerBusiness').options.length===0;}});}
-async function account(){try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);const m=profile.role==='merchant';show(m?'merchant':'dashboard');const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');}catch(e){fail(e);}}
+async function account(mode='push'){const routeRevision=navigationRevision;try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);if(routeRevision!==navigationRevision)return;const m=profile.role==='merchant';show(m?'merchant':'dashboard',mode);const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');}catch(e){fail(e);}}
 function clearPrivate(){
     clearNotifications();
     ['profile','merchantProfile','businessList','myOfferList','receivedList','ordersList','orderDetails','offerBusiness'].forEach(id=>el(id).textContent='');
@@ -49,17 +90,17 @@ function clearPrivate(){
     el('publishButton').disabled=true;
     updateDiscountPreview();
 }
-async function logout(){try{result(await db.auth.signOut());clearPrivate();show('home');message('Sesión cerrada.');}catch(e){fail(e);}}
+async function logout(){try{result(await db.auth.signOut());clearPrivate();show('home','replace');cityDraft='';message('Sesión cerrada.');}catch(e){fail(e);}}
 async function ownBusinesses(){
     const {user,revision}=await identity('merchant');
     const rows=result(await db.from('businesses').select('id,name,description,address,city,is_active,latitude,longitude').eq('owner_id',user.id));
     assertCurrent(revision,user.id);
     return rows;
 }
-async function loadBusinesses(){show('businesses');const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');addBusinessLocation(c,b,revision);});}catch(e){list.textContent='';fail(e);}}
-async function openOfferForm(){show('publish');const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
-async function merchantOffers(){show('myOffers');const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
-async function merchantOrders(sales){show('receivedOrders');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.in('status',['paid','collected']);const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos pagados o retirados');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title,sales?null:{revision,user:{id:authUserId},profile:{role:'merchant'}}));}catch(e){list.textContent='';fail(e);}}
+async function loadBusinesses(mode='push'){show('businesses',mode);const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');addBusinessLocation(c,b,revision);});}catch(e){list.textContent='';fail(e);}}
+async function openOfferForm(mode='push'){show('publish',mode);const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
+async function merchantOffers(mode='push'){show('myOffers',mode);const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
+async function merchantOrders(sales,mode='push'){show('receivedOrders',mode,sales?'sales':'received');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.in('status',['paid','collected']);const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos pagados o retirados');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title,sales?null:{revision,user:{id:authUserId},profile:{role:'merchant'}}));}catch(e){list.textContent='';fail(e);}}
 const cancellingOrders=new Set(),payingOrders=new Set();
 async function ownedPendingOrder(id, context){
     if(!uuid(id)) throw new UserError('Pedido no válido.');
@@ -182,6 +223,7 @@ async function cancelOrder(o,b,pay,info,context){
 async function startPayment(o,b,cancel,info,context){
     if(payingOrders.has(o.id)||cancellingOrders.has(o.id)||!uuid(o.id))return;
     if(!confirm('¿Continuar a Webpay TEST? No se realizará un cobro real.'))return;
+    const paymentNavigation=navigationRevision;
     payingOrders.add(o.id);b.disabled=true;if(cancel)cancel.disabled=true;b.textContent='Preparando Webpay...';
     try{
         assertCurrent(context.revision,context.user.id);
@@ -194,6 +236,7 @@ async function startPayment(o,b,cancel,info,context){
         assertCurrent(context.revision,context.user.id);
         if(!session?.access_token||session.user.id!==current.user.id)
             throw new UserError('Inicia sesión nuevamente.');
+        if(paymentNavigation!==navigationRevision)throw new UserError('La pantalla cambió. Consulta Mis pedidos.');
         const p=await withTimeout(async signal=>{
             const response=await fetch(URL_DB+'/functions/v1/webpay-create',{
                 method:'POST',redirect:'error',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal,
@@ -203,13 +246,14 @@ async function startPayment(o,b,cancel,info,context){
             return await response.json();
         });
         const target=validatePaymentResponse(p,order);
+        if(paymentNavigation!==navigationRevision)throw new UserError('La pantalla cambió. Consulta Mis pedidos antes de volver a pagar.');
         assertCurrent(context.revision,context.user.id);
         const form=document.createElement('form');
         form.method='POST';form.action=target;
         const token=document.createElement('input');token.type='hidden';token.name='token_ws';token.value=p.token;
         form.appendChild(token);document.body.appendChild(form);form.submit();
     }catch(e){
-        if(context.revision===authRevision){refreshAfterOperation(info);b.textContent='Pago sin confirmar';fail(e);}
+        if(context.revision===authRevision){if(paymentNavigation===navigationRevision){refreshAfterOperation(info);b.textContent='Pago sin confirmar';fail(e);}else message('Consulta Mis pedidos para verificar el estado del pago.');}
     }finally{payingOrders.delete(o.id);}
 }
 let nearbyPosition=null,nearbyRevision=0,offerRows=[],offersReady=false,offerLoadRevision=0;
@@ -269,8 +313,8 @@ function addBusinessLocation(c,b,revision){
     }
     save.onclick=()=>update(false);remove.onclick=()=>update(true);
 }
-async function loadOffers(){
-    show('offers');const list=el('offerList');const revision=++offerLoadRevision;offersReady=false;AntiGaspiMap.clear();el('mapToggle').disabled=true;list.textContent='Cargando ofertas...';
+async function loadOffers(mode='push'){
+    show('offers',mode);if(mode==='replace')el('cityFilter').value=cityDraft;const list=el('offerList');const revision=++offerLoadRevision;offersReady=false;AntiGaspiMap.clear();el('mapToggle').disabled=true;list.textContent='Cargando ofertas...';
     try{
         const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,created_at,businesses!inner(id,is_active,name,address,city,latitude,longitude)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));
         if(revision!==offerLoadRevision||el('offers').hidden)return;
@@ -293,9 +337,10 @@ async function reserve(o,q,b){
     const n=Number(q.value);
     if(!uuid(o.id)||!Number.isSafeInteger(n)||n<1||n>o.quantity){message('Cantidad inválida.');return;}
     reservationBusy=true;b.disabled=true;q.disabled=true;
-    let context, attempted=false;
+    let context, attempted=false;const routeRevision=navigationRevision;
     try{
         context=await identity('customer');
+        if(routeRevision!==navigationRevision)return;
         if(!confirm('¿Confirmar reserva por '+money(n*o.sale_price)+'?'))return;
         assertCurrent(context.revision,context.user.id);
         attempted=true;
@@ -305,6 +350,7 @@ async function reserve(o,q,b){
         const r=result(await db.from('orders').select('id,total_amount,status').eq('id',reservedId).eq('customer_id',context.user.id).single());
         assertCurrent(context.revision,context.user.id);
         if(r?.id!==reservedId||!validAmount(r.total_amount))throw new UserError('No se pudo confirmar la reserva.');
+        if(routeRevision!==navigationRevision){message('Reserva registrada. Consulta Mis pedidos.');return;}
         show('confirmation');
         const c=el('orderDetails');c.textContent='';
         text(c,'h3',o.title);text(c,'p','Cantidad: '+n);text(c,'p','Número de reserva: '+reservedId);
@@ -314,12 +360,12 @@ async function reserve(o,q,b){
     }catch(e){
         if(!context||context.revision===authRevision){
             fail(e);
-            if(attempted){await loadOrders();if(context.revision===authRevision)message('La reserva no se pudo confirmar. Revisa Mis pedidos antes de reservar otra vez.');}
+            if(attempted&&routeRevision===navigationRevision){await loadOrders();if(context.revision===authRevision)message('La reserva no se pudo confirmar. Revisa Mis pedidos antes de reservar otra vez.');}
         }
     }finally{reservationBusy=false;b.disabled=false;q.disabled=false;}
 }
-async function loadOrders(){
-    show('orders');const list=el('ordersList');list.textContent='Cargando pedidos...';
+async function loadOrders(mode='push'){
+    show('orders',mode);const list=el('ordersList');list.textContent='Cargando pedidos...';
     try{
         const context=await identity('customer');
         const rows=result(await db.from('orders').select('id,offer_id,quantity,total_amount,status,offers(title)')
@@ -342,8 +388,8 @@ function clearNotifications(){stopNotifications();notificationRead.clear();}
 function notificationCurrent(run,context){
     return run===notificationRun&&context===notificationContext&&context.revision===authRevision&&context.user.id===authUserId&&!el('notifications').hidden;
 }
-async function openNotifications(){
-    stopNotifications();show('notifications');const run=notificationRun;
+async function openNotifications(mode='push'){
+    stopNotifications();show('notifications',mode);const run=notificationRun;
     el('notificationStatus').textContent='Cargando avisos…';el('refreshNotifications').disabled=true;el('readNotifications').disabled=true;
     try{const context=await identity();if(run!==notificationRun||el('notifications').hidden)return;
         notificationContext=context;await refreshNotifications();
@@ -408,7 +454,7 @@ function bindNavigation(){
 }
 function init(){
     db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
-    AntiGaspiMap.bind();bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!el('notifications').hidden)refreshNotifications();});el('cityFilter').addEventListener('input',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
+    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>restoreNavigation(event.state));bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!el('notifications').hidden)refreshNotifications();});el('cityFilter').addEventListener('input',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname,data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});
@@ -417,8 +463,8 @@ db.auth.onAuthStateChange((event,session)=>{
         const next=session?.user?.id??null;
         const previous=authUserId;
         if(previous!==undefined&&previous!==next){
-            authRevision++;clearPrivate();show('home');
-        }else if(next===null){clearPrivate();if(event==='SIGNED_OUT')show('home');}
+            authRevision++;clearPrivate();show('home','replace');cityDraft='';
+        }else if(next===null){clearPrivate();if(event==='SIGNED_OUT'){show('home','replace');cityDraft='';}}
         authUserId=next;
         el('accountButton').hidden=!next;
     });

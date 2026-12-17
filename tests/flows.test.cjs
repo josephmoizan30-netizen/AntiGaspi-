@@ -191,3 +191,11 @@ test('published TEST pickup controls are shown only for paid orders and the corr
         assert.ok(!collected.textContent.includes('Validar retiro'));
     }
 });
+
+test('navigating away before Webpay response does not submit the token',async()=>{
+    const h=harness();h.state.gate=deferred();
+    const started=h.start();await spin(()=>h.state.requests.length===1);
+    h.execute("show('offers')");h.state.gate.resolve();await started;
+    assert.equal(h.state.forms.length,0);
+    assert.equal(h.state.requests.length,1);
+});
