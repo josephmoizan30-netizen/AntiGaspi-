@@ -122,3 +122,16 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--green)
 @media(max-width:359px){.screen-heading{padding:18px 16px}.action-grid{gap:8px}.action-grid button{font-size:14px;padding:10px 6px}.session-actions button{padding:10px 8px}.brand-link{font-size:21px}}
 #dashboard .action-grid button[data-action="orders"]{background:#fff;color:var(--green);border-color:var(--line)}
 #dashboard .action-grid button[data-action="orders"]:hover{background:#e5f3df;color:var(--green-hover)}
+.geo-panel{padding:18px 20px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);margin-bottom:20px;box-shadow:var(--shadow)}
+.geo-panel label:first-child{margin-top:0}
+.geo-panel p,.location-editor p{font-size:13px;color:var(--muted);margin:8px 0 0}
+.geo-actions{display:flex;gap:10px;flex-wrap:wrap}
+.geo-actions button{flex:1 1 140px;margin:0;font-size:14px}
+#clearLocation,.location-editor .secondary{background:#e5f3df;color:var(--green);border-color:var(--line)}
+.location-editor{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.location-editor summary{font-weight:750;color:var(--green);cursor:pointer;padding:9px 0;min-height:44px}
+.coordinate-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.coordinate-fields input{font-size:16px;margin-bottom:4px;padding:10px 8px}
+.location-link{display:block;color:var(--green);font-weight:750;font-size:14px;margin:6px 0 12px;min-height:24px}
+.card .distance{color:var(--green);font-weight:750}
+.brand img,.brand-link img{width:43px;height:43px;border-radius:9px}

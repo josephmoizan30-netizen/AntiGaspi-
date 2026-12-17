@@ -3,7 +3,7 @@ const {dbUrl: URL_DB, publicKey: PUBLIC_KEY, uuid, validAmount, UserError,
     errorMessage, validatePaymentResponse, withTimeout, validatePayments} = AntiGaspiSecurity;
 const el=id=>document.getElementById(id),val=id=>el(id).value.trim();
 function message(t){el('message').textContent=t;}
-function show(page){document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);message('');}
+function show(page){if(page!=='offers')resetNearby();document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);message('');}
 function openSignup(role){show('signup');el('role').value=role;}
 function text(parent,tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;parent.appendChild(n);return n;}
 function card(parent){const n=document.createElement('div');n.className='card';parent.appendChild(n);return n;}
@@ -51,11 +51,11 @@ function clearPrivate(){
 async function logout(){try{result(await db.auth.signOut());clearPrivate();show('home');message('Sesión cerrada.');}catch(e){fail(e);}}
 async function ownBusinesses(){
     const {user,revision}=await identity('merchant');
-    const rows=result(await db.from('businesses').select('id,name,description,address,city,is_active').eq('owner_id',user.id));
+    const rows=result(await db.from('businesses').select('id,name,description,address,city,is_active,latitude,longitude').eq('owner_id',user.id));
     assertCurrent(revision,user.id);
     return rows;
 }
-async function loadBusinesses(){show('businesses');const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');});}catch(e){list.textContent='';fail(e);}}
+async function loadBusinesses(){show('businesses');const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');addBusinessLocation(c,b,revision);});}catch(e){list.textContent='';fail(e);}}
 async function openOfferForm(){show('publish');const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
 async function merchantOffers(){show('myOffers');const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
 async function merchantOrders(sales){show('receivedOrders');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.in('status',['paid','collected']);const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos pagados o retirados');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title,sales?null:{revision,user:{id:authUserId},profile:{role:'merchant'}}));}catch(e){list.textContent='';fail(e);}}
@@ -211,7 +211,77 @@ async function startPayment(o,b,cancel,info,context){
         if(context.revision===authRevision){refreshAfterOperation(info);b.textContent='Pago sin confirmar';fail(e);}
     }finally{payingOrders.delete(o.id);}
 }
-async function loadOffers(){show('offers');const list=el('offerList');list.textContent='Cargando ofertas...';try{const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,businesses!inner(is_active)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));list.textContent='';if(!rows.length)text(list,'p','No hay ofertas disponibles.');rows.forEach(o=>{const c=card(list);text(c,'h2',o.title);text(c,'p',o.description||'');const saved=renderPrices(c,o);text(c,'p','Disponibles: '+o.quantity);text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});}catch(e){list.textContent='';fail(e);}}
+let nearbyPosition=null,nearbyRevision=0,offerRows=[],offersReady=false,offerLoadRevision=0;
+function resetNearby(){
+    nearbyPosition=null;nearbyRevision++;offerLoadRevision++;offerRows=[];offersReady=false;
+    const f=el('cityFilter');if(f)f.value='';
+    const status=el('geoStatus');if(status)status.textContent='Tu ubicación no se guarda ni se envía. Puedes buscar por ciudad sin compartirla.';
+    if(el('nearbyButton'))el('nearbyButton').disabled=false;
+    if(el('clearLocation'))el('clearLocation').hidden=true;
+}
+function getDeviceLocation(success,failure){
+    if(!navigator.geolocation){failure();return;}
+    navigator.geolocation.getCurrentPosition(p=>{
+        const point=AntiGaspiGeo.parse(p.coords.latitude,p.coords.longitude);
+        if(point)success(point,p.coords.accuracy);else failure();
+    },failure,{enableHighAccuracy:false,timeout:15000,maximumAge:0});
+}
+function useNearby(){
+    const revision=++nearbyRevision;
+    const status=el('geoStatus'),b=el('nearbyButton');
+    b.disabled=true;status.textContent='Buscando tu ubicación…';
+    getDeviceLocation((point,accuracy)=>{
+        if(revision!==nearbyRevision||el('offers').hidden)return;
+        nearbyPosition=point;b.disabled=false;el('clearLocation').hidden=false;
+        status.textContent='Ordenado por distancia aproximada en línea recta. Los comercios sin ubicación aparecen al final.'+(accuracy>1000?' Tu señal tiene baja precisión.':'');
+        renderOfferResults();
+    },()=>{
+        if(revision!==nearbyRevision||el('offers').hidden)return;
+        b.disabled=false;status.textContent='No se pudo acceder a tu ubicación. Puedes buscar por ciudad.';
+    });
+}
+function addBusinessLocation(c,b,revision){
+    const area=document.createElement('details');area.className='location-editor';c.appendChild(area);
+    text(area,'summary','Ubicación del comercio');
+    text(area,'p','Publica solo la ubicación de tu local. Será visible para clientes cuando el comercio esté activo.');
+    const fields=document.createElement('div');fields.className='coordinate-fields';area.appendChild(fields);
+    function coordinate(label,value){const wrap=document.createElement('div');fields.appendChild(wrap);const l=text(wrap,'label',label);const input=document.createElement('input');input.type='number';input.step='any';input.inputMode='decimal';input.setAttribute('aria-label',label);input.value=value??'';l.appendChild(input);return input;}
+    const lat=coordinate('Latitud',b.latitude),lon=coordinate('Longitud',b.longitude);
+    const gps=text(area,'button','Usar GPS del local','secondary'),save=text(area,'button','Guardar ubicación'),remove=text(area,'button','Quitar ubicación','secondary');
+    const info=text(area,'p','');info.setAttribute('role','status');let request=0;
+    gps.onclick=()=>{
+        const nonce=++request;gps.disabled=true;info.textContent='Buscando ubicación…';
+        getDeviceLocation((p,acc)=>{if(nonce!==request||revision!==authRevision||!area.isConnected)return;lat.value=p.latitude;lon.value=p.longitude;gps.disabled=false;info.textContent='Revisa las coordenadas antes de guardar.'+(acc>100?' Precisión aproximada: '+Math.round(acc)+' m.':'');},()=>{if(nonce!==request||revision!==authRevision||!area.isConnected)return;gps.disabled=false;info.textContent='GPS no disponible. Introduce las coordenadas manualmente.';});
+    };
+    async function update(removeLocation){
+        if(save.disabled)return;
+        const p=removeLocation?{latitude:null,longitude:null}:AntiGaspiGeo.parse(lat.value,lon.value);
+        if(!p){info.textContent='Introduce una latitud y longitud válidas.';return;}
+        if(!confirm(removeLocation?'¿Quitar la ubicación pública del comercio?':'¿Confirmas que estas coordenadas corresponden a tu local y autorizas su publicación?'))return;
+        ++request;gps.disabled=save.disabled=remove.disabled=true;
+        try{assertCurrent(revision);const current=await identity('merchant');assertCurrent(revision,current.user.id);
+            result(await db.from('businesses').update(p).eq('id',b.id).eq('owner_id',current.user.id).select('id').single());
+            assertCurrent(revision,current.user.id);lat.value=p.latitude??'';lon.value=p.longitude??'';info.textContent=removeLocation?'Ubicación eliminada.':'Ubicación guardada.';
+        }catch(e){info.textContent='No se pudo guardar la ubicación.';}finally{gps.disabled=save.disabled=remove.disabled=false;}
+    }
+    save.onclick=()=>update(false);remove.onclick=()=>update(true);
+}
+async function loadOffers(){
+    show('offers');const list=el('offerList');const revision=++offerLoadRevision;offersReady=false;list.textContent='Cargando ofertas...';
+    try{
+        const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,businesses!inner(is_active,name,address,city,latitude,longitude)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));
+        if(revision!==offerLoadRevision||el('offers').hidden)return;
+        offerRows=rows;offersReady=true;renderOfferResults();
+    }catch(e){if(revision===offerLoadRevision){list.textContent='';fail(e);}}
+}
+function renderOfferResults(){
+    if(!offersReady||el('offers').hidden)return;
+    const list=el('offerList');list.textContent='';
+    const ranked=AntiGaspiGeo.rank(offerRows,val('cityFilter'),nearbyPosition);
+    if(!ranked.length)text(list,'p','No hay ofertas disponibles para esta búsqueda.');
+    ranked.forEach(({o,km})=>{const c=card(list);text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+o.quantity);text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
+}
+
 let reservationBusy=false;
 async function reserve(o,q,b){
     if(reservationBusy)return;
@@ -267,7 +337,7 @@ function bindNavigation(){
 }
 function init(){
     db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
-    bindNavigation();el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
+    bindNavigation();el('cityFilter').addEventListener('input',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname,data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});

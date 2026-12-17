@@ -21,7 +21,7 @@ before(async()=>{
 });
 after(async()=>{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));});
 async function mobile(t,width=360){
-  const context=await browser.newContext({viewport:{width,height:800},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:'America/Santiago',locale:'es-CL'});
+  const context=await browser.newContext({viewport:{width,height:800},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:'America/Santiago',locale:'es-CL',geolocation:{latitude:-33.44,longitude:-70.65},permissions:['geolocation']});
   t.after(()=>context.close());
   const page=await context.newPage(),unexpected=[],errors=[],webpay=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
@@ -100,4 +100,23 @@ test('ecological internal screens fit narrow Android and iPhone-sized viewports'
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'payment result overflow at '+width);
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   }
+});
+
+test('TEST mobile geolocation filters by city, calculates distance locally, and saves only verified merchant location',async t=>{
+  const {page:p,unexpected,errors}=await mobile(t);
+  await click(p,'home','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');
+  await p.locator('#cityFilter').fill('Valparaiso');await contains(p,'#offerList','No hay ofertas');
+  await p.locator('#cityFilter').fill('Santiago');await contains(p,'#offerList','Pack ficticio');
+  await p.locator('#nearbyButton').click();await contains(p,'#offerList','km en línea recta');
+  assert.equal((await state(p)).calls.some(c=>c.op==='update'),false);
+  await p.locator('#clearLocation').click();assert.equal(await p.locator('.distance').count(),0);
+  await click(p,'offers','← Volver al inicio');await login(p,'comerciante@example.invalid');
+  await click(p,'merchant','🏪 Mi comercio');await contains(p,'#businessList','Panaderia ficticia');
+  await p.locator('#businessList details summary').click();
+  await p.getByRole('button',{name:'Usar GPS del local'}).click();
+  await contains(p,'.location-editor','Revisa las coordenadas');
+  await p.getByRole('button',{name:'Guardar ubicación'}).click();await contains(p,'.location-editor','Ubicación guardada');
+  assert.equal((await state(p)).businesses[0].latitude,-33.44);
+  await p.getByRole('button',{name:'Quitar ubicación'}).click();await contains(p,'.location-editor','Ubicación eliminada');
+  assert.equal((await state(p)).businesses[0].latitude,null);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
 });

@@ -67,7 +67,7 @@ test('all HTML pages have CSP, no inline JS and no arbitrary external scripts',(
         assert.doesNotMatch(s,/unsafe-inline|unsafe-eval|\son\w+=|<script\s*>|<style\b/i);
         for(const m of s.matchAll(/<script[^>]*src="([^"]+)"/g)){
             assert.ok(m[1].startsWith('./assets/')||m[1]==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1');
-            if(m[1].startsWith('./'))assert.ok(fs.existsSync(path.join(root,m[1])));
+            if(m[1].startsWith('./'))assert.ok(fs.existsSync(path.join(root,m[1].split('?')[0])));
         }
     }
 });

@@ -2,7 +2,7 @@
 (() => {
   const ids = { customer:'10000000-0000-4000-8000-000000000001', merchant:'10000000-0000-4000-8000-000000000002', business:'20000000-0000-4000-8000-000000000001', offer:'30000000-0000-4000-8000-000000000001', order:'40000000-0000-4000-8000-000000000001', payment:'50000000-0000-4000-8000-000000000001' };
   const now = Date.now();
-  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], calls:[] };
+  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',latitude:-33.45,longitude:-70.66,is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], calls:[] };
   const profiles = [{id:ids.customer,full_name:'Cliente TEST',role:'customer',email:'cliente@example.invalid'},{id:ids.merchant,full_name:'Comerciante TEST',role:'merchant',email:'comerciante@example.invalid'}];
   const result = (data,error=null) => ({data,error});
   const error = () => result(null,{message:'Mock operation denied'});
@@ -18,7 +18,7 @@
         let rows=lookup(table);
         if(table==='offers')rows=rows.filter(r=>state.user?.id===ids.merchant||r.is_active&&r.quantity>0&&Date.parse(r.pickup_end)>Date.now()&&state.businesses.some(b=>b.id===r.business_id&&b.is_active));
         // Joined values consulted by the frontend are flattened for filtering.
-        const decorate=r=>table==='offers'?{...r,'businesses.is_active':state.businesses.find(b=>b.id===r.business_id)?.is_active}:table==='orders'?{...r,offers:{title:state.offers.find(o=>o.id===r.offer_id)?.title}}:table==='payments'?{...r,orders:state.orders.find(o=>o.id===r.order_id),'orders.customer_id':state.orders.find(o=>o.id===r.order_id)?.customer_id}:r;
+        const decorate=r=>table==='offers'?{...r,businesses:state.businesses.find(b=>b.id===r.business_id),'businesses.is_active':state.businesses.find(b=>b.id===r.business_id)?.is_active}:table==='orders'?{...r,offers:{title:state.offers.find(o=>o.id===r.offer_id)?.title}}:table==='payments'?{...r,orders:state.orders.find(o=>o.id===r.order_id),'orders.customer_id':state.orders.find(o=>o.id===r.order_id)?.customer_id}:r;
         if(op==='insert'){
           if(state.user?.id!==ids.merchant || !['businesses','offers'].includes(table))return error();
           if(table==='businesses'&&(payload.owner_id!==ids.merchant||payload.is_active!==false))return error();
@@ -26,8 +26,8 @@
           const id=crypto.randomUUID();lookup(table).push({id,...payload});return result(null);
         }
         if(op==='update'){
-          if(table!=='offers'||state.user?.id!==ids.merchant)return error();
-          const matches=lookup(table).filter(r=>filters.every(f=>f(decorate(r)))&&state.businesses.some(b=>b.id===r.business_id&&b.owner_id===ids.merchant));
+          if(!['offers','businesses'].includes(table)||state.user?.id!==ids.merchant)return error();
+          const matches=lookup(table).filter(r=>filters.every(f=>f(decorate(r)))&&(table==='businesses'?r.owner_id===ids.merchant:state.businesses.some(b=>b.id===r.business_id&&b.owner_id===ids.merchant)));
           matches.forEach(r=>Object.assign(r,payload));return result(single?matches[0]:matches);
         }
         if(table==='orders')rows=rows.filter(r=>state.user?.id===r.customer_id||state.user?.id===ids.merchant&&state.offers.some(o=>o.id===r.offer_id&&state.businesses.some(b=>b.id===o.business_id&&b.owner_id===ids.merchant)));
