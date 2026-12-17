@@ -58,7 +58,7 @@ BEGIN
  IF public.collect_test_pickup(o,code) THEN RAISE EXCEPTION 'Replay collected twice'; END IF;
  RESET ROLE;
  IF (SELECT status FROM public.orders WHERE id=o) IS DISTINCT FROM 'collected'
- OR (SELECT code FROM antigaspi_pickup_private.codes WHERE order_id=o) IS NOT NULL
+ OR (SELECT pc.code FROM antigaspi_pickup_private.codes pc WHERE pc.order_id=o) IS NOT NULL
  OR (SELECT collected_by FROM antigaspi_pickup_private.codes WHERE order_id=o) IS DISTINCT FROM m
  OR (SELECT quantity FROM public.offers WHERE id=f) IS DISTINCT FROM 5
  OR (SELECT md5(string_agg(to_jsonb(p)::text,'|' ORDER BY id)) FROM public.payments p) IS DISTINCT FROM fingerprint
