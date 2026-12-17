@@ -12,9 +12,9 @@ before(async()=>{
   server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     const filename=p==='/'?'index.html':p.slice(1);
-    if(!/^(?:index\.html|payment-result\.html|assets\/[a-z-]+\.(?:css|js))$/.test(filename)){res.writeHead(404).end();return;}
+    if(!/^(?:index\.html|payment-result\.html|assets\/[a-z-]+\.(?:css|js|webp))$/.test(filename)){res.writeHead(404).end();return;}
     const file=path.join(root,filename);if(!fs.existsSync(file)){res.writeHead(404).end();return;}
-    res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':'application/javascript');res.end(fs.readFileSync(file));
+    res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':filename.endsWith('.webp')?'image/webp':'application/javascript');res.end(fs.readFileSync(file));
   });
   await new Promise(r=>server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
@@ -42,6 +42,9 @@ async function mobile(t){
   });
   await page.goto(origin+'/');await page.locator('#home').waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile horizontal overflow');
+  assert.equal(await page.locator('.hero-photos img').count(),2);
+  assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('img')).every(i=>i.complete&&i.naturalWidth>0)),true,'brand and illustration assets load');
+  assert.equal(await page.locator('.environment').textContent(),'Modo TEST');
   return {page,unexpected,errors,webpay};
 }
 async function click(p,section,button){await p.locator('#'+section).getByRole('button',{name:button,exact:true}).click();}
