@@ -42,7 +42,10 @@ function harness(script='app'){
                     let data;
                     if(table==='profiles')data={full_name:'Demo',role:state.role};
                     else if(table==='orders')data=one?state.order:[state.order];
-                    else if(table==='payments')data=one?state.paymentResult:state.payments;
+                    else if(table==='payments'){
+                        if(state.paymentReadError){resolve({error:new Error('offline')});return;}
+                        data=one?state.paymentResult:state.payments;
+                    }
                     else data=[];
                     resolve({data});
                 }};
@@ -222,4 +225,17 @@ test('logout during provider lookup discards financial receipt',async()=>{
  const pending=h.execute('checkPayment()');await spin(()=>h.state.requests.length===1);
  h.signOut();h.state.gate.resolve();await pending;
  assert.equal(h.get('title').textContent,'Inicia sesión');assert.equal(h.get('amount').textContent,'');
+});
+
+ test('pending receipt explains TEST closure and retries after a temporary read error, but stops on cancellation',async()=>{
+ const h=harness('payment-result');await spin(()=>h.get('title').textContent==='¡Pago exitoso!');
+ try{
+  h.state.paymentResult.status='pending';h.state.paymentResult.orders.status='pending';
+  h.state.paymentResult.created_at='2025-01-01T12:00:00.000Z';h.state.response={mode:'TEST',outcome:'initialized'};
+  await h.execute('checkPayment()');assert.match(h.get('message').textContent,/liberar la reserva/);
+  h.state.paymentReadError=true;await h.execute('checkPayment()');
+  assert.equal(h.get('amount').textContent,'');assert.match(h.get('feedback').textContent,/30 segundos/);assert.equal(h.execute("lastStatus"),'pending');assert.ok(h.execute("timer!==null"));
+  h.state.paymentReadError=false;h.state.paymentResult.status='rejected';h.state.paymentResult.orders.status='cancelled';
+  await h.execute('checkPayment()');assert.match(h.get('message').textContent,/reserva fue cancelada/);assert.equal(h.execute("lastStatus"),'rejected');
+ }finally{h.signOut();}
 });

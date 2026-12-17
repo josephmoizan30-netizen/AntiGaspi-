@@ -23,6 +23,7 @@ async function checkPayment(){
     if(busy)return;
     busy=true;clearTimeout(timer);
     const revision=authRevision;
+    const wasPending=lastStatus==='pending';
     const refresh=el('refresh');refresh.disabled=true;refresh.textContent='Verificando...';
     feedback('Consultando el estado en AntiGaspi…');
     try{
@@ -41,7 +42,7 @@ async function checkPayment(){
         if(authUserId===undefined)authUserId=user.id;
         if(authUserId!==user.id)return;
         const readPayment=()=>withTimeout(signal=>db.from('payments')
-            .select('id,order_id,amount,status,orders!inner(customer_id,total_amount,status)')
+            .select('id,order_id,amount,status,created_at,orders!inner(customer_id,total_amount,status)')
             .eq('id',paymentId).eq('orders.customer_id',user.id).abortSignal(signal).maybeSingle(),15000);
         let {data:payment,error}=await readPayment();
         if(revision!==authRevision||authUserId!==user.id)return;
@@ -84,9 +85,15 @@ async function checkPayment(){
         lastStatus=payment.status;
         switch(lastStatus){
             case 'approved':showResult('✓','success','¡Pago exitoso!','Tu pago de prueba ha sido confirmado.',payment.amount);break;
-            case 'rejected':showResult('✕','danger','Pago no completado','No se confirmó la autorización de este pago.',payment.amount);break;
+            case 'rejected':showResult('✕','danger','Pago no completado',payment.orders.status==='cancelled'?'La reserva fue cancelada. No se registró un pago aprobado. Puedes consultar otras ofertas.':'No se confirmó la autorización de este pago. Consulta tus pedidos.',payment.amount);break;
             case 'refunded':showResult('↩','success','Pago reembolsado','Tu pago de prueba figura como reembolsado.',payment.amount);break;
-            case 'pending':showResult('…','warning','Pago pendiente',outcome==='initialized'?'Webpay aún no confirma el pago. Si el formulario original sigue abierto y vigente, puedes terminarlo allí. Si se cerró o venció, no realices otro pago.':'Tu pago sigue pendiente de verificación. No realices otro pago.',payment.amount);break;
+            case 'pending': {
+                const created=Date.parse(payment.created_at);
+                const eligible=Number.isFinite(created)?new Date(created+24*60*60*1000):null;
+                const review=eligible?' Si se comprueba el abandono, AntiGaspi podrá cerrar esta prueba a partir del '+eligible.toLocaleString('es-CL',{timeZone:'America/Santiago'})+' (hora de Chile continental) y liberar la reserva.':' Si se comprueba el abandono, AntiGaspi podrá cerrar esta prueba después de 24 horas y liberar la reserva.';
+                showResult('…','warning','Pago pendiente',(outcome==='initialized'?'Webpay aún no confirma el pago. Si el formulario original sigue abierto y vigente, puedes terminarlo allí. Si se cerró o venció, no realices otro pago.':'Tu pago sigue pendiente de verificación. No realices otro pago.')+review,payment.amount);
+                break;
+            }
             default:resetResult('Estado por verificar','Consulta tus pedidos. No realices otro pago.');
         }
         el('last').textContent='Última consulta exitosa: '+new Date().toLocaleString('es-CL',{timeZone:'America/Santiago'})+' (Chile continental)';
@@ -97,7 +104,10 @@ async function checkPayment(){
     }catch(e){
         if(revision===authRevision){
             resetResult('No se pudo consultar','Intenta actualizar el estado de tu pago. No realices otro pago.');
-            feedback('No se pudo verificar el estado actual.',true);
+            if(wasPending&&authUserId){
+                lastStatus='pending';
+                feedback('No se pudo verificar ahora. Volveremos a intentar en 30 segundos mientras esta página esté visible.',true);
+            }else feedback('No se pudo verificar el estado actual.',true);
         }
     }finally{
         busy=false;refresh.disabled=false;refresh.textContent='Actualizar estado';schedule();
