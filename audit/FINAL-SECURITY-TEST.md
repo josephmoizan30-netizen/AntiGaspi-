@@ -13,3 +13,12 @@ Mode TEST exclusivement. Branche develop/security; main inchangée. Aucun paieme
 Le brouillon private-order-functions.sql déplace les deux fonctions existantes (même corps et propriétaire) dans un schéma privé, non exposé par l'API, et conserve les mêmes signatures RPC publiques sous SECURITY INVOKER. Les privilèges authenticated et service_role existants sont préservés; anon reste interdit. Il faut vérifier que ce schéma n'est pas ajouté aux schémas exposés, puis demander l'autorisation explicite avant application au projet TEST. Aucun DML ni changement de paiement dans la migration.
 
 Les tests en PostgreSQL 17 jetable reprennent les corps actuels et vérifient les accès, la réservation, le stock, la propriété, la protection des paiements et les annulations répétées. Les tests sont simulés sur une base distincte; après autorisation et migration, refaire les contrôles sur Supabase dans une transaction annulée.
+
+## Déploiement autorisé et vérifié — 17 décembre 2026
+
+- Autorisation explicite reçue pour la migration TEST et aucun frais. GitHub Actions (tests isolés, y compris PostgreSQL 17) réussi : run 50094939077.
+- Migration Supabase `20261217155844_private_order_functions_test` appliquée. Les deux RPC publiques ont été vérifiées SECURITY INVOKER; les fonctions d'origine sont privées, les accès anon sont interdits.
+- Test transactionnel réel et annulé : réservation de deux paniers, refus commerçant/quantité nulle/survente, refus d'annuler la commande d'autrui, annulation autorisée et restauration de stock, refus d'annulation répétée et d'une ancienne commande retirée. L'offre temporaire et la commande de test ne persistent pas. Aucun paiement n'a été créé ni modifié.
+- Vérification après rollback : trois paiements approuvés inchangés par empreinte de toutes leurs lignes, commande de retrait toujours collected, zéro offre temporaire. main inchangée.
+- Advisors : disparition des deux avertissements SECURITY DEFINER publics. Restent une information volontaire sur RLS de la table privée des codes et l'avertissement relatif aux mots de passe compromis (option Pro non activée).
+- Ce contrôle ne constitue pas un audit exhaustif de production. Le test en navigateur avec une nouvelle réservation et annulation peut compléter la validation des wrappers RPC sur le site public.
