@@ -120,3 +120,21 @@ test('TEST mobile geolocation filters by city, calculates distance locally, and 
   await p.getByRole('button',{name:'Quitar ubicación'}).click();await contains(p,'.location-editor','Ubicación eliminada');
   assert.equal((await state(p)).businesses[0].latitude,null);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
 });
+
+test('TEST notification center: private order alerts, pickup reminder, session read state and local new offers',async t=>{
+  const {page:p,errors,unexpected}=await mobile(t);
+  await click(p,'home','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');
+  await p.locator('#nearbyButton').click();await contains(p,'#nearbyNotice','oferta nueva');
+  await p.locator('#clearLocation').click();assert.equal(await p.locator('#nearbyNotice').isVisible(),false);
+  await click(p,'offers','← Volver al inicio');await login(p,'cliente@example.invalid');
+  await p.evaluate(()=>{const {ids,state}=window.__antigaspiFixture;const base={offer_id:ids.offer,quantity:1,total_amount:3000,created_at:new Date().toISOString()};state.orders.push({...base,id:ids.order,customer_id:ids.customer,status:'paid'},{...base,id:'40000000-0000-4000-8000-000000000002',customer_id:ids.customer,status:'pending'},{...base,id:'40000000-0000-4000-8000-000000000003',customer_id:'10000000-0000-4000-8000-000000000009',status:'cancelled'});});
+  await click(p,'dashboard','🔔 Notificaciones');await contains(p,'#notificationList','Pedido pagado');await contains(p,'#notificationList','Reserva registrada');await contains(p,'#notificationList','Se acerca tu retiro');
+  assert.equal(await p.locator('#notificationList .notification-card').count(),3);
+  await p.locator('#readNotifications').click();await contains(p,'#notificationStatus','0 sin leer');
+  await click(p,'notifications','← Volver a mi cuenta');await click(p,'dashboard','🔔 Notificaciones');await contains(p,'#notificationStatus','0 sin leer');
+  await click(p,'notifications','← Volver a mi cuenta');await click(p,'dashboard','Cerrar sesión');assert.equal(await p.locator('#notificationList').textContent(),'');
+  await login(p,'comerciante@example.invalid');await click(p,'merchant','🔔 Notificaciones');
+  await contains(p,'#notificationList','Nueva reserva');await contains(p,'#notificationList','Pedido pagado');assert.equal(await p.locator('#notificationList .pickup').count(),0);
+  assert.equal((await state(p)).calls.some(c=>c.op==='update'||c.op==='insert'||c.rpc),false);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});

@@ -135,3 +135,21 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--green)
 .location-link{display:block;color:var(--green);font-weight:750;font-size:14px;margin:6px 0 12px;min-height:24px}
 .card .distance{color:var(--green);font-weight:750}
 .brand img,.brand-link img{width:43px;height:43px;border-radius:9px}
+.notification-entry{grid-column:1/-1;min-height:54px!important}
+.notification-toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.notification-toolbar button{flex:1 1 140px;margin:0;min-height:48px;font-size:14px}
+#readNotifications{background:#e5f3df;color:var(--green);border-color:var(--line)}
+#notificationStatus,.notification-footnote{color:var(--muted);font-size:14px;margin:12px 0}
+#notificationList{display:grid;gap:12px}
+.notification-card{margin:0;border-left:4px solid var(--line)}
+.notification-card.unread{border-left-color:var(--leaf)}
+.notification-card.pickup{border-left-color:#c68513}
+.notification-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.notification-heading h3{margin:0 0 7px}
+.notification-dot{background:#e5f3df;color:var(--green);font-size:12px;font-weight:750;padding:4px 9px;border-radius:999px}
+.notification-read{background:#fff;color:var(--green);border-color:var(--line);font-size:14px}
+.notification-read:not(:disabled):hover{background:#e5f3df;color:var(--green)}
+.notification-card .notification-time{color:#754c00;font-weight:750}
+.nearby-notice{background:#e5f3df;border:1px solid #c2dfbc;color:#10452a;padding:13px 16px;border-radius:13px;font-weight:750;margin:0 0 12px}
+.refresh-offers{background:#fff;color:var(--green);border-color:var(--line);margin:0 0 16px;font-size:14px}
+.refresh-offers:not(:disabled):hover{background:#e5f3df;color:var(--green)}

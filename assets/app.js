@@ -3,7 +3,7 @@ const {dbUrl: URL_DB, publicKey: PUBLIC_KEY, uuid, validAmount, UserError,
     errorMessage, validatePaymentResponse, withTimeout, validatePayments} = AntiGaspiSecurity;
 const el=id=>document.getElementById(id),val=id=>el(id).value.trim();
 function message(t){el('message').textContent=t;}
-function show(page){if(page!=='offers')resetNearby();document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);message('');}
+function show(page){if(page!=='notifications')stopNotifications();if(page!=='offers')resetNearby();document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page);message('');}
 function openSignup(role){show('signup');el('role').value=role;}
 function text(parent,tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;parent.appendChild(n);return n;}
 function card(parent){const n=document.createElement('div');n.className='card';parent.appendChild(n);return n;}
@@ -43,6 +43,7 @@ async function identity(role){
 function bindForm(id,action){el(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;try{await action();}catch(err){fail(err);}finally{b.disabled=b.id==='publishButton'&&el('offerBusiness').options.length===0;}});}
 async function account(){try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);const m=profile.role==='merchant';show(m?'merchant':'dashboard');const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');}catch(e){fail(e);}}
 function clearPrivate(){
+    clearNotifications();
     ['profile','merchantProfile','businessList','myOfferList','receivedList','ordersList','orderDetails','offerBusiness'].forEach(id=>el(id).textContent='');
     ['signupForm','loginForm','businessForm','offerForm'].forEach(id=>el(id).reset());
     el('publishButton').disabled=true;
@@ -215,6 +216,7 @@ let nearbyPosition=null,nearbyRevision=0,offerRows=[],offersReady=false,offerLoa
 function resetNearby(){
     nearbyPosition=null;nearbyRevision++;offerLoadRevision++;offerRows=[];offersReady=false;
     const f=el('cityFilter');if(f)f.value='';
+    if(el('nearbyNotice')){el('nearbyNotice').hidden=true;el('nearbyNotice').textContent='';}
     const status=el('geoStatus');if(status)status.textContent='Tu ubicación no se guarda ni se envía. Puedes buscar por ciudad sin compartirla.';
     if(el('nearbyButton'))el('nearbyButton').disabled=false;
     if(el('clearLocation'))el('clearLocation').hidden=true;
@@ -269,7 +271,7 @@ function addBusinessLocation(c,b,revision){
 async function loadOffers(){
     show('offers');const list=el('offerList');const revision=++offerLoadRevision;offersReady=false;list.textContent='Cargando ofertas...';
     try{
-        const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,businesses!inner(is_active,name,address,city,latitude,longitude)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));
+        const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,created_at,businesses!inner(is_active,name,address,city,latitude,longitude)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));
         if(revision!==offerLoadRevision||el('offers').hidden)return;
         offerRows=rows;offersReady=true;renderOfferResults();
     }catch(e){if(revision===offerLoadRevision){list.textContent='';fail(e);}}
@@ -278,6 +280,7 @@ function renderOfferResults(){
     if(!offersReady||el('offers').hidden)return;
     const list=el('offerList');list.textContent='';
     const ranked=AntiGaspiGeo.rank(offerRows,val('cityFilter'),nearbyPosition);
+    const news=AntiGaspiNotifications.nearbyNew(ranked);const notice=el('nearbyNotice');notice.hidden=!nearbyPosition||news.length===0;notice.textContent=notice.hidden?'':news.length===1?'¡Hay una oferta nueva a 5 km o menos de ti!':'¡Hay '+news.length+' ofertas nuevas a 5 km o menos de ti!';
     if(!ranked.length)text(list,'p','No hay ofertas disponibles para esta búsqueda.');
     ranked.forEach(({o,km})=>{const c=card(list);text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+o.quantity);text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
 }
@@ -325,10 +328,76 @@ async function loadOrders(){
         rows.forEach(o=>renderOrder(list,o,o.offers?.title,context));return true;
     }catch(e){list.textContent='';fail(e);return false;}
 }
+let notificationRun=0,notificationTimer=null,notificationBusy=false,notificationContext=null,notificationAlerts=[];
+const notificationRead=new Set();
+function stopNotifications(){
+    notificationRun++;if(notificationTimer!==null)clearTimeout(notificationTimer);
+    notificationTimer=null;notificationBusy=false;notificationContext=null;notificationAlerts=[];
+    const list=el('notificationList');if(list)list.textContent='';
+    const status=el('notificationStatus');if(status)status.textContent='';
+}
+function clearNotifications(){stopNotifications();notificationRead.clear();}
+function notificationCurrent(run,context){
+    return run===notificationRun&&context===notificationContext&&context.revision===authRevision&&context.user.id===authUserId&&!el('notifications').hidden;
+}
+async function openNotifications(){
+    stopNotifications();show('notifications');const run=notificationRun;
+    el('notificationStatus').textContent='Cargando avisos…';el('refreshNotifications').disabled=true;el('readNotifications').disabled=true;
+    try{const context=await identity();if(run!==notificationRun||el('notifications').hidden)return;
+        notificationContext=context;await refreshNotifications();
+    }catch(e){if(run===notificationRun){el('notificationStatus').textContent='No se pudieron cargar los avisos. Vuelve a tu cuenta.';}}
+}
+async function readNotificationOrders(context){
+    const {user,profile,revision}=context;assertCurrent(revision,user.id);
+    if(profile.role==='customer'){
+        const rows=result(await db.from('orders').select('id,offer_id,status,created_at,offers(title,pickup_start,pickup_end)').eq('customer_id',user.id).order('created_at',{ascending:false}));
+        assertCurrent(revision,user.id);return rows;
+    }
+    const businesses=await ownBusinesses();assertCurrent(revision,user.id);
+    if(!businesses.length)return [];
+    const offers=result(await db.from('offers').select('id,title,pickup_start,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision,user.id);
+    if(!offers.length)return [];
+    const rows=result(await db.from('orders').select('id,offer_id,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false}));assertCurrent(revision,user.id);
+    return rows.map(o=>({...o,offers:offers.find(f=>f.id===o.offer_id)}));
+}
+function renderNotifications(){
+    const list=el('notificationList');list.textContent='';
+    const unread=notificationAlerts.filter(n=>!notificationRead.has(n.id)).length;
+    el('notificationStatus').textContent=notificationAlerts.length?unread+' sin leer · '+notificationAlerts.length+' avisos':'No tienes avisos por ahora.';
+    el('readNotifications').disabled=!unread;
+    notificationAlerts.forEach(n=>{
+        const c=card(list);c.classList.add('notification-card',n.kind);
+        if(!notificationRead.has(n.id))c.classList.add('unread');
+        const title=document.createElement('div');title.className='notification-heading';c.appendChild(title);text(title,'h3',n.title);
+        if(!notificationRead.has(n.id))text(title,'span','Sin leer','notification-dot');
+        text(c,'p',n.detail);
+        if(n.pickupEnd)text(c,'p','Retira antes de: '+date(n.pickupEnd),'notification-time');
+        if(!notificationRead.has(n.id)){const b=text(c,'button','Marcar como leído','notification-read');b.onclick=()=>{notificationRead.add(n.id);renderNotifications();};}
+    });
+}
+function markNotificationsRead(){notificationAlerts.forEach(n=>notificationRead.add(n.id));renderNotifications();}
+async function refreshNotifications(){
+    const context=notificationContext,run=notificationRun;
+    if(!context||notificationBusy||!notificationCurrent(run,context))return;
+    notificationBusy=true;if(notificationTimer!==null)clearTimeout(notificationTimer);notificationTimer=null;
+    el('refreshNotifications').disabled=true;
+    try{
+        const rows=await readNotificationOrders(context);if(!notificationCurrent(run,context))return;
+        notificationAlerts=AntiGaspiNotifications.orderAlerts(rows,context.profile.role);
+        renderNotifications();
+    }catch(e){
+        if(notificationCurrent(run,context)){notificationAlerts=[];el('notificationList').textContent='';el('readNotifications').disabled=true;el('notificationStatus').textContent='No se pudieron verificar los avisos. Actualiza para reintentar.';}
+    }finally{
+        if(notificationCurrent(run,context)){
+            notificationBusy=false;el('refreshNotifications').disabled=false;
+            notificationTimer=setTimeout(()=>{if(!document.hidden)refreshNotifications();},60000);
+        }
+    }
+}
 function bindNavigation(){
     const actions={offers:loadOffers,'signup-customer':()=>openSignup('customer'),
         'signup-merchant':()=>openSignup('merchant'),login:()=>show('login'),account,
-        home:()=>show('home'),orders:loadOrders,logout,businesses:loadBusinesses,publish:openOfferForm,
+        home:()=>show('home'),notifications:openNotifications,orders:loadOrders,logout,businesses:loadBusinesses,publish:openOfferForm,
         'merchant-offers':merchantOffers,'merchant-orders':()=>merchantOrders(false),'merchant-sales':()=>merchantOrders(true)};
     document.querySelectorAll('button[data-action]').forEach(b=>{
         const action=actions[b.dataset.action];
@@ -337,7 +406,7 @@ function bindNavigation(){
 }
 function init(){
     db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
-    bindNavigation();el('cityFilter').addEventListener('input',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
+    bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!el('notifications').hidden)refreshNotifications();});el('cityFilter').addEventListener('input',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname,data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});
