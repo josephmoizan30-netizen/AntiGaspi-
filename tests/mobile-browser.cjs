@@ -1,0 +1,73 @@
+'use strict';
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const sdk=fs.readFileSync(path.join(__dirname,'browser-mock-sdk.js'),'utf8');
+let server,browser,origin;
+before(async()=>{
+  server=http.createServer((req,res)=>{
+    const p=new URL(req.url,'http://localhost').pathname;
+    const filename=p==='/'?'index.html':p.slice(1);
+    if(!/^(?:index\.html|payment-result\.html|assets\/[a-z-]+\.(?:css|js))$/.test(filename)){res.writeHead(404).end();return;}
+    const file=path.join(root,filename);if(!fs.existsSync(file)){res.writeHead(404).end();return;}
+    res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':'application/javascript');res.end(fs.readFileSync(file));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+server.address().port;
+  browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
+});
+after(async()=>{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));});
+async function mobile(t){
+  const context=await browser.newContext({viewport:{width:360,height:800},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:'America/Santiago',locale:'es-CL'});
+  t.after(()=>context.close());
+  const page=await context.newPage(),unexpected=[],errors=[],webpay=[];
+  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+  await page.route('**/*',async route=>{
+    const r=route.request(),u=new URL(r.url());
+    if(u.origin===origin)return route.continue();
+    if(u.href==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1')return route.fulfill({contentType:'application/javascript',body:sdk});
+    if(u.origin==='https://umubnryqnnsdifmhyjxu.supabase.co'&&u.pathname==='/functions/v1/webpay-create'){
+      if(r.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, apikey, content-type'}});
+      const body=r.postDataJSON(); const order=await page.evaluate(id=>window.__antigaspiFixture.state.orders.find(o=>o.id===id),body.order_id);
+      assert.ok(order);assert.deepEqual(body,{order_id:order.id});assert.equal(r.headers().authorization,'Bearer mock-session-token');
+      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:JSON.stringify({success:true,mode:'TEST',order_id:order.id,payment_id:'50000000-0000-4000-8000-000000000001',amount:order.total_amount,token:'mock-token-only',url:'https://webpay3gint.transbank.cl/webpayserver/initTransaction'})});
+    }
+    if(u.origin==='https://webpay3gint.transbank.cl'&&u.pathname==='/webpayserver/initTransaction'){
+      webpay.push({method:r.method(),body:r.postData()});return route.fulfill({contentType:'text/html',body:'<h1>Webpay TEST simulado</h1>'});
+    }
+    unexpected.push(r.url());return route.abort();
+  });
+  await page.goto(origin+'/');await page.locator('#home').waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile horizontal overflow');
+  return {page,unexpected,errors,webpay};
+}
+async function click(p,section,button){await p.locator('#'+section).getByRole('button',{name:button,exact:true}).click();}
+async function login(p,email){await click(p,'home','Iniciar sesión');await p.locator('#loginEmail').fill(email);await p.locator('#loginPassword').fill('TestPassword123!');await click(p,'login','Entrar');}
+async function state(p){return p.evaluate(()=>window.__antigaspiFixture.state);}
+async function contains(p,selector,text){await p.locator(selector).filter({hasText:text}).waitFor({state:'visible'});}
+test('mobile customer: signup, login, reserve, cancel, stock and TEST Webpay handoff',async t=>{
+  const {page:p,unexpected,errors,webpay}=await mobile(t);
+  await click(p,'home','Crear cuenta');await p.locator('#fullName').fill('Cliente ficticio');await p.locator('#signupEmail').fill('nuevo@example.invalid');await p.locator('#signupPassword').fill('TestPassword123!');await click(p,'signup','Registrarme');await contains(p,'#message','Revisa tu correo');
+  assert.equal((await state(p)).accounts[0].role,'customer');await click(p,'signup','← Volver al inicio');
+  await login(p,'cliente@example.invalid');await p.locator('#dashboard').waitFor();await contains(p,'#profile','Cuenta cliente');
+  await click(p,'dashboard','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');
+  const q=p.locator('#offerList input[type=number]'),reserve=p.locator('#offerList').getByRole('button',{name:'Reservar ahora'});await q.fill('6');assert.equal(await reserve.isDisabled(),true);await q.fill('2');await contains(p,'#offerList','6.000');await reserve.click();await p.locator('#confirmation').waitFor();await contains(p,'#orderDetails','6.000');
+  let s=await state(p);assert.equal(s.orders[0].quantity,2);assert.equal(s.offers[0].quantity,3);await click(p,'confirmation','Mis pedidos');await p.locator('#ordersList').getByRole('button',{name:'Cancelar reserva'}).click();await contains(p,'#ordersList','Cancelado');s=await state(p);assert.equal(s.offers[0].quantity,5);assert.equal(s.orders[0].status,'cancelled');
+  await click(p,'orders','← Volver a mi cuenta');await p.locator('#dashboard').waitFor();await click(p,'dashboard','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');await p.locator('#offerList').getByRole('button',{name:'Reservar ahora'}).click();await p.locator('#confirmation').waitFor();await p.locator('#orderDetails').getByRole('button',{name:'Pagar con Webpay (TEST)'}).click();await p.getByRole('heading',{name:'Webpay TEST simulado'}).waitFor();assert.deepEqual(webpay,[{method:'POST',body:'token_ws=mock-token-only'}]);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+});
+test('mobile merchant: register pending business, approved offer, toggle, orders and sales',async t=>{
+  const {page:p,unexpected,errors}=await mobile(t);await click(p,'home','Soy comerciante');assert.equal(await p.locator('#role').inputValue(),'merchant');await click(p,'signup','← Volver al inicio');
+  await login(p,'comerciante@example.invalid');await p.locator('#merchant').waitFor();await contains(p,'#merchantProfile','Cuenta comerciante');
+  await click(p,'merchant','🏪 Mi comercio');await contains(p,'#businessList','Panaderia ficticia');await p.locator('#businessName').fill('Comercio nuevo TEST');await p.locator('#businessAddress').fill('Direccion ficticia');await p.locator('#businessCity').fill('Santiago');await click(p,'businesses','Registrar comercio');await contains(p,'#businessList','Comercio nuevo TEST');await contains(p,'#businessList','Pendiente de aprobación');
+  assert.equal((await state(p)).businesses.find(b=>b.name==='Comercio nuevo TEST').is_active,false);await click(p,'businesses','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','➕ Publicar oferta');await p.locator('#publishButton').waitFor();await p.locator('#offerBusiness option').first().waitFor({state:'attached'});assert.equal(await p.locator('#offerBusiness option').count(),1);
+  await p.locator('#offerTitle').fill('Oferta nueva TEST');await p.locator('#offerDescription').fill('Descripcion ficticia');await p.locator('#originalPrice').fill('10000');await p.locator('#salePrice').fill('3000');await p.locator('#offerQuantity').fill('4');await contains(p,'#discountPreview','70 %');
+  const fmt=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d).replace(' ','T');
+  await p.locator('#pickupStart').fill(fmt(new Date(Date.now()+3600000)));await p.locator('#pickupEnd').fill(fmt(new Date(Date.now()+7200000)));await click(p,'publish','Publicar oferta');await contains(p,'#myOfferList','Oferta nueva TEST');
+  const card=p.locator('#myOfferList .card').filter({hasText:'Oferta nueva TEST'});await card.getByRole('button',{name:'Desactivar oferta'}).click();await card.getByRole('button',{name:'Activar oferta'}).waitFor();assert.equal((await state(p)).offers.find(o=>o.title==='Oferta nueva TEST').is_active,false);
+  // Seed an isolated paid fixture; merchant never creates or changes a payment.
+  await p.evaluate(()=>{const {ids,state}=window.__antigaspiFixture;state.orders.push({id:ids.order,customer_id:ids.customer,offer_id:ids.offer,status:'paid',quantity:1,total_amount:3000,created_at:new Date().toISOString()});});
+  await click(p,'myOffers','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','📋 Pedidos recibidos');await contains(p,'#receivedList','Pagado');await click(p,'receivedOrders','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','💰 Mis ventas');await contains(p,'#receivedList','3.000');await click(p,'receivedOrders','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','Cerrar sesión');await p.locator('#home').waitFor();assert.equal(await p.locator('#merchantProfile').textContent(),'');assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+});

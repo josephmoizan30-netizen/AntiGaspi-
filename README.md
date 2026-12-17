@@ -8,12 +8,12 @@ Aplicación contra el desperdicio alimentario.
 - Resultado de pago: `payment-result.html`.
 - Webpay sigue en modo TEST. Los accesos antiguos solo enlazan a la página principal.
 - Pruebas locales sin credenciales, cobros ni base de datos: `node --test tests/*.test.cjs`.
-- Los flujos de pago y sesión se prueban con sustitutos del SDK y del navegador, sin conexiones externas.
+- Los flujos de pago y sesión se prueban con sustitutos del SDK. GitHub Actions también ejecuta pruebas de la interfaz en un navegador Chromium con pantalla móvil (360 × 800), interceptando todas las peticiones externas. No usa cuentas ni pagos reales.
 - Abrir `index.html` desde un servidor HTTP(S) de desarrollo, no directamente como archivo local; en producción use HTTPS.
 
 ## Auditoría
 
-- [Borrador de cierre seguro de pagos TEST abandonados](audit/WEBPAY-TEST-CLOSURE.md). No desplegado; prueba SQL aislada pendiente.
+- [Cierre seguro de pagos TEST abandonados](audit/WEBPAY-TEST-CLOSURE.md). Migración y reconciliación TEST desplegadas y verificadas el 17 de diciembre de 2026; no habilitadas para producción.
 
 Consultar [audit/SECURITY-REVIEW.md](audit/SECURITY-REVIEW.md) y el diagnóstico propuesto [audit/supabase-read-only.sql](audit/supabase-read-only.sql).
 La seguridad del servidor, las políticas RLS y las funciones Edge deben verificarse antes del despliegue. No incluir claves secretas ni datos personales en el repositorio.

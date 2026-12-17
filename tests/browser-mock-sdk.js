@@ -1,0 +1,61 @@
+/* Browser-only fixture: no real Supabase requests, accounts, or payment tokens. */
+(() => {
+  const ids = { customer:'10000000-0000-4000-8000-000000000001', merchant:'10000000-0000-4000-8000-000000000002', business:'20000000-0000-4000-8000-000000000001', offer:'30000000-0000-4000-8000-000000000001', order:'40000000-0000-4000-8000-000000000001', payment:'50000000-0000-4000-8000-000000000001' };
+  const now = Date.now();
+  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], calls:[] };
+  const profiles = [{id:ids.customer,full_name:'Cliente TEST',role:'customer',email:'cliente@example.invalid'},{id:ids.merchant,full_name:'Comerciante TEST',role:'merchant',email:'comerciante@example.invalid'}];
+  const result = (data,error=null) => ({data,error});
+  const error = () => result(null,{message:'Mock operation denied'});
+  let listener;
+  function session(){return state.user?{user:state.user,access_token:'mock-session-token'}:null;}
+  function signIn(profile){state.user={id:profile.id,email:profile.email};listener?.('SIGNED_IN',session());return result({session:session(),user:state.user});}
+  function lookup(table){return table==='profiles'?profiles:state[table]||[];}
+  function query(table){
+    const filters=[];let op='select',payload,single=false,columns='';
+    const q={select(c){columns=c;return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},in(k,v){filters.push(r=>v.includes(r[k]));return q;},gt(k,v){filters.push(r=>r[k]>v);return q;},order(){return q;},abortSignal(){return q;},single(){single=true;return q;},maybeSingle(){single=true;return q;},insert(v){op='insert';payload=v;return q;},update(v){op='update';payload=v;return q;},
+      then(resolve,reject){return Promise.resolve().then(()=>{
+        state.calls.push({table,op});
+        let rows=lookup(table);
+        if(table==='offers')rows=rows.filter(r=>state.user?.id===ids.merchant||r.is_active&&r.quantity>0&&Date.parse(r.pickup_end)>Date.now()&&state.businesses.some(b=>b.id===r.business_id&&b.is_active));
+        // Joined values consulted by the frontend are flattened for filtering.
+        const decorate=r=>table==='offers'?{...r,'businesses.is_active':state.businesses.find(b=>b.id===r.business_id)?.is_active}:table==='orders'?{...r,offers:{title:state.offers.find(o=>o.id===r.offer_id)?.title}}:table==='payments'?{...r,orders:state.orders.find(o=>o.id===r.order_id),'orders.customer_id':state.orders.find(o=>o.id===r.order_id)?.customer_id}:r;
+        if(op==='insert'){
+          if(state.user?.id!==ids.merchant || !['businesses','offers'].includes(table))return error();
+          if(table==='businesses'&&(payload.owner_id!==ids.merchant||payload.is_active!==false))return error();
+          if(table==='offers'&&!state.businesses.some(b=>b.id===payload.business_id&&b.owner_id===ids.merchant&&b.is_active))return error();
+          const id=crypto.randomUUID();lookup(table).push({id,...payload});return result(null);
+        }
+        if(op==='update'){
+          if(table!=='offers'||state.user?.id!==ids.merchant)return error();
+          const matches=lookup(table).filter(r=>filters.every(f=>f(decorate(r)))&&state.businesses.some(b=>b.id===r.business_id&&b.owner_id===ids.merchant));
+          matches.forEach(r=>Object.assign(r,payload));return result(single?matches[0]:matches);
+        }
+        if(table==='orders')rows=rows.filter(r=>state.user?.id===r.customer_id||state.user?.id===ids.merchant&&state.offers.some(o=>o.id===r.offer_id&&state.businesses.some(b=>b.id===o.business_id&&b.owner_id===ids.merchant)));
+        if(table==='payments')rows=rows.filter(r=>state.orders.some(o=>o.id===r.order_id&&o.customer_id===state.user?.id));
+        rows=rows.map(decorate).filter(r=>filters.every(f=>f(r)));
+        return result(single?(rows[0]||null):rows);
+      }).then(resolve,reject);}
+    };return q;
+  }
+  const db={auth:{
+    onAuthStateChange(fn){listener=fn;fn('INITIAL_SESSION',session());},
+    async getUser(){return result({user:state.user});},async getSession(){return result({session:session()});},
+    async signInWithPassword({email}){const p=profiles.find(x=>x.email===email);return p?signIn(p):error();},
+    async signUp({email,options}){state.accounts.push({email,role:options.data.role,full_name:options.data.full_name});return result({session:null});},
+    async signOut(){state.user=null;listener?.('SIGNED_OUT',null);return result(null);}
+  },from:query,async rpc(name,args){
+    state.calls.push({rpc:name,args});if(state.user?.id!==ids.customer)return error();
+    if(name==='reserve_offer'){
+      const o=state.offers.find(x=>x.id===args.p_offer_id),n=args.p_quantity;
+      if(!o||!o.is_active||!Number.isInteger(n)||n<1||n>o.quantity)return error();
+      o.quantity-=n;const id=crypto.randomUUID();state.orders.push({id,offer_id:o.id,customer_id:ids.customer,quantity:n,total_amount:n*o.sale_price,status:'pending',created_at:new Date().toISOString()});return result(id);
+    }
+    if(name==='cancel_order'){
+      const o=state.orders.find(x=>x.id===args.p_order_id&&x.customer_id===ids.customer&&x.status==='pending');if(!o||state.payments.some(p=>p.order_id===o.id&&p.status!=='rejected'))return result(false);
+      o.status='cancelled';state.offers.find(x=>x.id===o.offer_id).quantity+=o.quantity;return result(true);
+    }
+    return error();
+  }};
+  window.supabase={createClient:()=>db};
+  window.__antigaspiFixture={state,ids};
+})();
