@@ -199,3 +199,27 @@ test('navigating away before Webpay response does not submit the token',async()=
     assert.equal(h.state.forms.length,0);
     assert.equal(h.state.requests.length,1);
 });
+
+test('pending receipt checks Webpay directly but trusts only re-read owner-scoped database state',async()=>{
+ const h=harness('payment-result');await spin(()=>h.get('title').textContent==='¡Pago exitoso!');
+ h.state.paymentResult.status='pending';h.state.paymentResult.orders.status='pending';
+ h.state.response={mode:'TEST',outcome:'initialized'};
+ await h.execute('checkPayment()');
+ assert.equal(h.get('title').textContent,'Pago pendiente');
+ assert.match(h.get('message').textContent,/formulario original/);
+ const request=h.state.requests.at(-1);
+ assert.match(request.url,/\/functions\/v1\/webpay-status$/);
+ assert.equal(request.opts.method,'POST');assert.deepEqual(JSON.parse(request.opts.body),{payment_id:P});
+ assert.equal(request.opts.headers.Authorization,'Bearer mock-session');
+ h.state.response={mode:'TEST',outcome:'confirmed'};await h.execute('checkPayment()');
+ assert.equal(h.get('title').textContent,'Pago pendiente');
+ h.signOut();
+});
+test('logout during provider lookup discards financial receipt',async()=>{
+ const h=harness('payment-result');await spin(()=>h.get('title').textContent==='¡Pago exitoso!');
+ h.state.paymentResult.status='pending';h.state.paymentResult.orders.status='pending';
+ h.state.response={mode:'TEST',outcome:'confirmed'};h.state.gate=deferred();
+ const pending=h.execute('checkPayment()');await spin(()=>h.state.requests.length===1);
+ h.signOut();h.state.gate.resolve();await pending;
+ assert.equal(h.get('title').textContent,'Inicia sesión');assert.equal(h.get('amount').textContent,'');
+});

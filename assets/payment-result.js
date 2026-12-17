@@ -40,9 +40,10 @@ async function checkPayment(){
         }
         if(authUserId===undefined)authUserId=user.id;
         if(authUserId!==user.id)return;
-        const {data:payment,error}=await withTimeout(signal=>db.from('payments')
+        const readPayment=()=>withTimeout(signal=>db.from('payments')
             .select('id,order_id,amount,status,orders!inner(customer_id,total_amount,status)')
             .eq('id',paymentId).eq('orders.customer_id',user.id).abortSignal(signal).maybeSingle(),15000);
+        let {data:payment,error}=await readPayment();
         if(revision!==authRevision||authUserId!==user.id)return;
         if(error)throw error;
         if(!payment){
@@ -53,16 +54,46 @@ async function checkPayment(){
             resetResult('Estado por verificar','Consulta tus pedidos. No realices otro pago.');
             feedback('Los datos no pudieron verificarse.',true);return;
         }
+        let outcome=null;
+        if(payment.status==='pending'){
+            feedback('Consultando directamente a Webpay TEST…');
+            try{
+                const {data:sessionData,error:sessionError}=await db.auth.getSession();
+                const session=sessionData?.session;
+                if(revision!==authRevision||authUserId!==user.id)return;
+                if(sessionError||session?.user?.id!==user.id||!session.access_token)throw Error('Session unavailable');
+                const response=await withTimeout(signal=>fetch(dbUrl+'/functions/v1/webpay-status',{
+                    method:'POST',redirect:'error',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal,
+                    headers:{'Authorization':'Bearer '+session.access_token,'apikey':publicKey,'Content-Type':'application/json'},
+                    body:JSON.stringify({payment_id:paymentId})
+                }),12000);
+                const payload=await response.json();
+                if(!response.ok||payload?.mode!=='TEST'||!['initialized','pending','confirmed','rejected','local_final','throttled'].includes(payload.outcome))throw Error('Provider unavailable');
+                outcome=payload.outcome;
+            }catch(e){outcome='unavailable';}
+            if(revision!==authRevision||authUserId!==user.id)return;
+            // A provider response is only advisory here: display the authoritative, owner-scoped database state.
+            ({data:payment,error}=await readPayment());
+            if(revision!==authRevision||authUserId!==user.id)return;
+            if(error)throw error;
+            if(!payment||!paymentResultIsConsistent(payment,user.id,paymentId)){
+                resetResult('Estado por verificar','Consulta tus pedidos. No realices otro pago.');
+                feedback('Los datos no pudieron verificarse.',true);return;
+            }
+        }
         lastStatus=payment.status;
         switch(lastStatus){
             case 'approved':showResult('✓','success','¡Pago exitoso!','Tu pago de prueba ha sido confirmado.',payment.amount);break;
             case 'rejected':showResult('✕','danger','Pago no completado','No se confirmó la autorización de este pago.',payment.amount);break;
             case 'refunded':showResult('↩','success','Pago reembolsado','Tu pago de prueba figura como reembolsado.',payment.amount);break;
-            case 'pending':showResult('…','warning','Pago pendiente','Tu pago sigue pendiente de verificación. No realices otro pago.',payment.amount);break;
+            case 'pending':showResult('…','warning','Pago pendiente',outcome==='initialized'?'Webpay aún no confirma el pago. Si el formulario original sigue abierto y vigente, puedes terminarlo allí. Si se cerró o venció, no realices otro pago.':'Tu pago sigue pendiente de verificación. No realices otro pago.',payment.amount);break;
             default:resetResult('Estado por verificar','Consulta tus pedidos. No realices otro pago.');
         }
         el('last').textContent='Última consulta exitosa: '+new Date().toLocaleString('es-CL',{timeZone:'America/Santiago'})+' (Chile continental)';
-        feedback(lastStatus==='pending'?'Estado consultado. Se volverá a consultar en 30 segundos mientras esta página esté visible.':'Estado actualizado.');
+        if(lastStatus!=='pending')feedback('Estado actualizado.');
+        else if(outcome==='unavailable')feedback('No se pudo consultar Webpay ahora. El pago seguirá en revisión; volveremos a intentar en 30 segundos.',true);
+        else if(outcome==='throttled')feedback('Consulta reciente; volveremos a verificar Webpay en 30 segundos.');
+        else feedback('Webpay consultado. Se volverá a consultar en 30 segundos mientras esta página esté visible.');
     }catch(e){
         if(revision===authRevision){
             resetResult('No se pudo consultar','Intenta actualizar el estado de tu pago. No realices otro pago.');

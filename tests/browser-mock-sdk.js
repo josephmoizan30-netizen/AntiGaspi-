@@ -56,6 +56,12 @@
     }
     return error();
   }};
+  // Dedicated receipt fixture, initialized only for the exact simulated payment URL.
+  if(location.pathname.endsWith('/payment-result.html')&&new URLSearchParams(location.search).get('payment_id')===ids.payment){
+    state.user={id:ids.customer,email:'cliente@example.invalid'};
+    state.orders.push({id:ids.order,offer_id:ids.offer,customer_id:ids.customer,quantity:1,total_amount:3000,status:'pending'});
+    state.payments.push({id:ids.payment,order_id:ids.order,amount:3000,status:'pending'});
+  }
   window.supabase={createClient:()=>db};
   window.__antigaspiFixture={state,ids};
 })();

@@ -35,6 +35,14 @@ async function mobile(t,width=360){
       assert.ok(order);assert.deepEqual(body,{order_id:order.id});assert.equal(r.headers().authorization,'Bearer mock-session-token');
       return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:JSON.stringify({success:true,mode:'TEST',order_id:order.id,payment_id:'50000000-0000-4000-8000-000000000001',amount:order.total_amount,token:'mock-token-only',url:'https://webpay3gint.transbank.cl/webpayserver/initTransaction'})});
     }
+    if(u.origin==='https://umubnryqnnsdifmhyjxu.supabase.co'&&u.pathname==='/functions/v1/webpay-status'){
+      if(r.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, apikey, content-type'}});
+      assert.equal(r.headers().authorization,'Bearer mock-session-token');
+      assert.deepEqual(r.postDataJSON(),{payment_id:'50000000-0000-4000-8000-000000000001'});
+      const count=await page.evaluate(()=>{const s=window.__antigaspiFixture.state;s.statusChecks=(s.statusChecks||0)+1;
+        if(s.statusChecks===2){s.payments[0].status='approved';s.orders[0].status='paid';}return s.statusChecks;});
+      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:JSON.stringify({mode:'TEST',outcome:count===1?'initialized':'confirmed'})});
+    }
     if(u.origin==='https://webpay3gint.transbank.cl'&&u.pathname==='/webpayserver/initTransaction'){
       webpay.push({method:r.method(),body:r.postData()});return route.fulfill({contentType:'text/html',body:'<h1>Webpay TEST simulado</h1>'});
     }
@@ -207,4 +215,16 @@ test('native Back restores authenticated screens and sales view but never reopen
   await p.locator('#home').waitFor();await p.goBack();await p.locator('#home').waitFor();
   assert.equal(await p.locator('#merchantProfile').textContent(),'');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+
+test('mobile interrupted TEST payment refreshes the provider, then reads confirmed database state',async t=>{
+  const {page:p,unexpected,errors,webpay}=await mobile(t);
+  await p.goto(origin+'/payment-result.html?payment_id=50000000-0000-4000-8000-000000000001');
+  await p.getByRole('heading',{name:'Pago pendiente'}).waitFor();
+  await contains(p,'#message','formulario original');
+  assert.equal((await state(p)).statusChecks,1);
+  await p.getByRole('button',{name:'Actualizar estado'}).click();
+  await p.getByRole('heading',{name:'¡Pago exitoso!'}).waitFor();
+  assert.equal((await state(p)).statusChecks,2);
+  assert.deepEqual(webpay,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
 });
