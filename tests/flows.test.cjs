@@ -180,8 +180,14 @@ test('merchant confirmation reports success only after a true RPC result',async(
     assert.equal(code.value,'');
     assert.equal(h.get('message').textContent,'Retiro confirmado.');
 });
-test('pickup remains unavailable in published UI before backend deployment',async()=>{
-    const h=harness();
-    const area=await h.execute(`(async()=>{const a=document.createElement('div');const context=await identity('customer');renderOrder(a,{...state.order,status:'paid'},'TEST',context);return a;})()`);
-    assert.ok(!area.textContent.includes('Mostrar código de retiro'));
+test('published TEST pickup controls are shown only for paid orders and the correct role',async()=>{
+    for(const role of ['customer','merchant']){
+        const h=harness();h.state.role=role;
+        const area=await h.execute(`(async()=>{const a=document.createElement('div');const context=await identity('${role}');renderOrder(a,{...state.order,status:'paid'},'TEST',context);return a;})()`);
+        assert.ok(area.textContent.includes(role==='customer'?'Mostrar código de retiro':'Validar retiro'));
+        const collected=await h.execute(`(async()=>{const a=document.createElement('div');const context=await identity('${role}');renderOrder(a,{...state.order,status:'collected'},'TEST',context);return a;})()`);
+        assert.ok(collected.textContent.includes('Retirado'));
+        assert.ok(!collected.textContent.includes('Mostrar código de retiro'));
+        assert.ok(!collected.textContent.includes('Validar retiro'));
+    }
 });

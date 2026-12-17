@@ -16,8 +16,8 @@ function updateDiscountPreview(){const a=Number(val('originalPrice')),b=Number(v
 function statusLabel(s){return ({pending:'Pendiente de pago',paid:'Pagado',cancelled:'Cancelado',canceled:'Cancelado',expired:'Expirado',completed:'Completado',collected:'Retirado'})[s]||s;}
 function result(r){if(r.error)throw r.error;return r.data;}
 function fail(e){message(errorMessage(e));}
-// Enable only after the TEST-only pickup migration has been deployed and verified.
-const TEST_PICKUP_ENABLED=false;
+// TEST-only pickup migration deployed and verified; never enable for production without review.
+const TEST_PICKUP_ENABLED=true;
 let db, authRevision=0, authUserId;
 function assertCurrent(revision,userId){
     if(revision!==authRevision || (userId!==undefined && authUserId!==userId)){

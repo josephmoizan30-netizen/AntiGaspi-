@@ -1,4 +1,5 @@
--- DRAFT: TEST only. Do not deploy to production or apply automatically.
+-- TEST only: deployed to AntiGaspi on 2026-12-17 as enable_secure_test_pickup.
+-- Kept here for repeatable isolated tests. Never deploy to production.
 -- New private schema; no changes to existing payment rows.
 BEGIN;
 CREATE SCHEMA antigaspi_pickup_private;

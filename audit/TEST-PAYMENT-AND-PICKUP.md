@@ -27,3 +27,11 @@ Aucune offre active disponible. Créer une NOUVELLE offre de démonstration et u
 - Interface TEST préparée (code privé côté client, saisie et confirmation côté commerçant, mise à jour de l'affichage, contrôle de session et état payé/retiré dans les ventes). Le drapeau TEST_PICKUP_ENABLED reste false tant que la migration n'a pas été autorisée, appliquée et testée sur Supabase.
 - Déploiement de la migration bloqué par le contrôle d'autorisation. Le brouillon reste intact; aucun schéma ou RPC de retrait n'a été créé. La validation serveur et la répétition réelle du retrait restent à tester après autorisation explicite.
 - Tests Node locaux : flows, security et reconcile, y compris les tests d'interface simulés du retrait. Ne pas confondre les mocks avec la validation réelle de Supabase.
+
+## Déploiement autorisé — 17 décembre 2026
+
+- Autorisation explicite de Joseph reçue pour déployer le retrait TEST sur AntiGaspi et activer develop/security uniquement. Migration `20261217154335_enable_secure_test_pickup` appliquée, présence et droits vérifiés.
+- Test SQL réel sur la commande TEST payée du 17 décembre, dans une transaction intégralement annulée : génération et stabilité du code côté client, refus d'une autre identité, refus côté client et commerçant non propriétaire, refus d'un mauvais code, succès du commerçant propriétaire dans le créneau, statut collected, consommation du code, refus de réutilisation, stock inchangé. Droits anon et accès directs à la table privée interdits.
+- Contrôle après rollback : commande toujours paid, aucun code enregistré, trois paiements approuvés inchangés (empreinte de toutes les lignes identique). Aucun nouveau paiement et aucun mouvement de stock.
+- Advisors : RLS sans politique sur la table privée des codes est intentionnel (aucun accès direct; fonctions restreintes uniquement). Les avertissements préexistants reserve_offer / cancel_order et la protection des mots de passe compromis restent à examiner avant production.
+- Interface activée uniquement pour les commandes payées, en TEST. Tests Node : 33/33. Les tests d'interface utilisent un SDK simulé; un essai réel depuis les deux comptes sur le site publié reste nécessaire.
