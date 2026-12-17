@@ -1,0 +1,20 @@
+# Finalisation TEST — paiement et retrait (17 décembre 2026)
+
+## Vérifications en direct
+
+- Supabase : 2 paiements approuvés, 3 rejetés, aucun en attente au début de cette étape. Aucun paiement existant modifié.
+- Les RPC prepare_payment, confirm_payment, reject_payment et close_abandoned_test_payment sont réservées à service_role (anon/authenticated sans EXECUTE). reserve_offer et cancel_order sont accessibles aux utilisateurs connectés, avec contrôle explicite du rôle ou de propriété de la commande ; ne pas supprimer ces accès sans remplacement testé.
+- Test direct, dans une transaction entièrement annulée, avec trois profils, une offre et deux commandes fictives : propriétaire incorrect refusé, double tentative bloquée, montant/session incorrects refusés, approbation et rejet simulés et idempotents, annulation après rejet et stock cohérent. Pas de demande réseau à Transbank.
+- Les avertissements SECURITY DEFINER de reserve_offer et cancel_order restent à traiter par une migration séparée. Protection des mots de passe compromis désactivée : vérifier disponibilité et coût de l'option avant activation.
+
+## Retrait : brouillon non déployé
+
+- Le client propriétaire d'une commande payée obtient un code UUID aléatoire privé, réutilisable pour l'affichage jusqu'au retrait. Le commerce propriétaire saisit le code pendant la fenêtre de retrait. La commande passe de paid à collected et le code est consommé atomiquement. Aucun changement de paiement ni de stock. Les codes sont séparés des tables exposées.
+- REST: issue_test_pickup_code(order_id) et collect_test_pickup(order_id,code) sont des wrappers invoker, seuls les utilisateurs authentifiés y ont accès, et les fonctions privilégiées résident dans le schéma non exposé antigaspi_pickup_private. Ne pas ajouter ce schéma à la configuration Data API.
+- Garde TEST : n'accepte que les commandes liées à un paiement approuvé Webpay avec référence AGTEST- et montant correspondant. Cette référence ne constitue pas à elle seule une isolation de production ; ne déployer que dans le projet TEST après validation. N'intègre pas encore l'interface : bouton client « Mostrar código de retiro », copier/QR, saisie commerçant et confirmation. Aucun changement dans le site actuellement publié.
+- SQL de préparation : supabase/migrations-drafts/test-pickup.sql. Tests isolés : tests/test-pickup.psql. Ne pas exécuter les tests sur Supabase.
+- Avant passage au réel : valider les statuts de remboursement/concurrence, les abus et la limitation de requêtes, la protection des données, l'interface, la politique de retrait hors créneau et le contrat Transbank. Vérifier la configuration des schémas exposés et les advisors après toute migration.
+
+## Essai Transbank encore nécessaire
+
+Aucune offre active disponible. Créer une NOUVELLE offre de démonstration et un nouveau compte client TEST dans un environnement coordonné. Depuis le site, réserver, suivre Webpay TEST en utilisant uniquement les moyens de test officiels, confirmer le retour avec le bon ID de paiement, puis vérifier la commande/stock. Tester également refus, abandon et réconciliation. Ne jamais utiliser de vraie carte ni modifier les deux paiements approuvés historiques. Ne pas présenter les tests SQL simulés comme une transaction Transbank.

@@ -1,0 +1,68 @@
+\set ON_ERROR_STOP on
+-- Only run against a new, disposable PostgreSQL database.
+DO $$ BEGIN
+ IF current_database()<>'antigaspi_pickup_disposable_test' OR to_regclass('public.orders') IS NOT NULL THEN RAISE EXCEPTION 'Disposable empty database required'; END IF;
+END $$;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END $$;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+GRANT USAGE ON SCHEMA auth TO authenticated;
+CREATE TABLE public.profiles(id uuid PRIMARY KEY,role text);
+CREATE TABLE public.businesses(id uuid PRIMARY KEY,owner_id uuid);
+CREATE TABLE public.offers(id uuid PRIMARY KEY,business_id uuid,pickup_start timestamptz,pickup_end timestamptz,quantity int);
+CREATE TABLE public.orders(id uuid PRIMARY KEY,customer_id uuid,offer_id uuid,status text,total_amount int);
+CREATE TABLE public.payments(id uuid PRIMARY KEY,order_id uuid,provider text,status text,buy_order text,amount int);
+\ir ../supabase/migrations-drafts/test-pickup.sql
+BEGIN;
+DO $test$
+DECLARE c uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); x uuid:=gen_random_uuid(); y uuid:=gen_random_uuid();
+ b uuid:=gen_random_uuid(); f uuid:=gen_random_uuid(); early uuid:=gen_random_uuid(); expired uuid:=gen_random_uuid();
+ o uuid:=gen_random_uuid(); unpaid uuid:=gen_random_uuid(); realorder uuid:=gen_random_uuid();
+ earlyorder uuid:=gen_random_uuid(); expiredorder uuid:=gen_random_uuid(); code uuid; earlycode uuid; fingerprint text;
+BEGIN
+ INSERT INTO public.profiles VALUES(c,'customer'),(m,'merchant'),(x,'customer'),(y,'merchant');
+ INSERT INTO public.businesses VALUES(b,m);
+ INSERT INTO public.offers VALUES(f,b,now()-interval '1 hour',now()+interval '1 hour',5),
+ (early,b,now()+interval '1 hour',now()+interval '2 hours',5),(expired,b,now()-interval '2 hours',now()-interval '1 hour',5);
+ INSERT INTO public.orders VALUES(o,c,f,'paid',3000),(unpaid,c,f,'pending',3000),(realorder,c,f,'paid',3000),
+ (earlyorder,c,early,'paid',3000),(expiredorder,c,expired,'paid',3000);
+ INSERT INTO public.payments VALUES(gen_random_uuid(),o,'webpay','approved','AGTEST-1',3000),
+ (gen_random_uuid(),realorder,'webpay','approved','AGPROD-1',3000),(gen_random_uuid(),earlyorder,'webpay','approved','AGTEST-2',3000),
+ (gen_random_uuid(),expiredorder,'webpay','approved','AGTEST-3',3000);
+ SELECT md5(string_agg(to_jsonb(p)::text,'|' ORDER BY id)) INTO fingerprint FROM public.payments p;
+ IF has_function_privilege('anon','public.issue_test_pickup_code(uuid)','EXECUTE')
+ OR has_function_privilege('anon','public.collect_test_pickup(uuid,uuid)','EXECUTE')
+ OR has_table_privilege('authenticated','antigaspi_pickup_private.codes','SELECT')
+ OR has_table_privilege('authenticated','antigaspi_pickup_private.codes','UPDATE') THEN RAISE EXCEPTION 'Privilege leak'; END IF;
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',x::text,true);
+ BEGIN PERFORM public.issue_test_pickup_code(o); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Other customer got code'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Retiro no disponible' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',c::text,true);
+ BEGIN PERFORM public.issue_test_pickup_code(unpaid); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Unpaid got code'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Retiro no disponible' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.issue_test_pickup_code(realorder); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Non-test got code'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Retiro no disponible' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.issue_test_pickup_code(expiredorder); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Expired got code'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Retiro no disponible' THEN RAISE; END IF; END;
+ code:=public.issue_test_pickup_code(o);
+ earlycode:=public.issue_test_pickup_code(earlyorder);
+ IF code IS NULL OR public.issue_test_pickup_code(o) IS DISTINCT FROM code THEN RAISE EXCEPTION 'Code not stable'; END IF;
+ IF public.collect_test_pickup(o,code) THEN RAISE EXCEPTION 'Customer collected'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',y::text,true);
+ IF public.collect_test_pickup(o,code) THEN RAISE EXCEPTION 'Wrong merchant collected'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',m::text,true);
+ IF public.collect_test_pickup(earlyorder,earlycode) THEN RAISE EXCEPTION 'Early collection'; END IF;
+ IF public.collect_test_pickup(o,gen_random_uuid()) THEN RAISE EXCEPTION 'Wrong code accepted'; END IF;
+ IF public.collect_test_pickup(o,code) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Collection failed'; END IF;
+ IF public.collect_test_pickup(o,code) THEN RAISE EXCEPTION 'Replay collected twice'; END IF;
+ RESET ROLE;
+ IF (SELECT status FROM public.orders WHERE id=o) IS DISTINCT FROM 'collected'
+ OR (SELECT code FROM antigaspi_pickup_private.codes WHERE order_id=o) IS NOT NULL
+ OR (SELECT collected_by FROM antigaspi_pickup_private.codes WHERE order_id=o) IS DISTINCT FROM m
+ OR (SELECT quantity FROM public.offers WHERE id=f) IS DISTINCT FROM 5
+ OR (SELECT md5(string_agg(to_jsonb(p)::text,'|' ORDER BY id)) FROM public.payments p) IS DISTINCT FROM fingerprint
+ THEN RAISE EXCEPTION 'State invariant failed'; END IF;
+ RAISE NOTICE 'TEST pickup assertions passed; no payment or stock changes';
+END $test$;
+ROLLBACK;
