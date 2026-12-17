@@ -13,5 +13,7 @@ Aplicación contra el desperdicio alimentario.
 
 ## Auditoría
 
+- [Borrador de cierre seguro de pagos TEST abandonados](audit/WEBPAY-TEST-CLOSURE.md). No desplegado; prueba SQL aislada pendiente.
+
 Consultar [audit/SECURITY-REVIEW.md](audit/SECURITY-REVIEW.md) y el diagnóstico propuesto [audit/supabase-read-only.sql](audit/supabase-read-only.sql).
 La seguridad del servidor, las políticas RLS y las funciones Edge deben verificarse antes del despliegue. No incluir claves secretas ni datos personales en el repositorio.

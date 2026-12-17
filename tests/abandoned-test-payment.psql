@@ -1,0 +1,97 @@
+-- Run ONLY in a new disposable local PostgreSQL database (not Supabase):
+-- psql -X -v ON_ERROR_STOP=1 -d antigaspi_disposable_test -f tests/abandoned-test-payment.psql
+\set ON_ERROR_STOP on
+DO $guard$
+BEGIN
+  IF current_database() <> 'antigaspi_disposable_test'
+     OR to_regclass('public.payments') IS NOT NULL
+     OR to_regclass('public.orders') IS NOT NULL
+     OR to_regclass('public.offers') IS NOT NULL THEN
+    RAISE EXCEPTION 'Disposable empty test database required';
+  END IF;
+END
+$guard$;
+
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END
+$roles$;
+
+CREATE TABLE public.offers (
+ id uuid PRIMARY KEY, quantity integer NOT NULL CHECK(quantity>=0),
+ is_active boolean NOT NULL
+);
+CREATE TABLE public.orders (
+ id uuid PRIMARY KEY, offer_id uuid NOT NULL, quantity integer NOT NULL,
+ total_amount integer NOT NULL, status text NOT NULL, created_at timestamptz NOT NULL
+);
+CREATE TABLE public.payments (
+ id uuid PRIMARY KEY, order_id uuid NOT NULL, amount integer NOT NULL,
+ provider text NOT NULL, transaction_id text, buy_order text, session_id text,
+ status text NOT NULL, review_required boolean NOT NULL, created_at timestamptz NOT NULL
+);
+GRANT ALL ON public.offers,public.orders,public.payments TO service_role;
+\ir ../supabase/migrations-drafts/close-abandoned-test-payment.sql
+
+BEGIN;
+INSERT INTO public.offers VALUES ('10000000-0000-4000-8000-000000000001',5,false);
+INSERT INTO public.orders VALUES
+ ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',2,6000,'pending',now()-interval '2 days'),
+ ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',1,3000,'pending',now()-interval '10 minutes'),
+ ('20000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001',1,3000,'paid',now()-interval '2 days'),
+ ('20000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000099',1,3000,'pending',now()-interval '2 days');
+INSERT INTO public.payments(id,order_id,amount,provider,transaction_id,buy_order,session_id,status,review_required,created_at) VALUES
+ ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',6000,'webpay','demo-token-1','AGTEST-1','demo-session-1','pending',true,now()-interval '2 days'),
+ ('30000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002',3000,'webpay','demo-token-2','AGTEST-2','demo-session-2','pending',true,now()-interval '10 minutes'),
+ ('30000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000003',3000,'webpay','demo-token-3','AGTEST-3','demo-session-3','approved',false,now()-interval '2 days'),
+ ('30000000-0000-4000-8000-000000000004','20000000-0000-4000-8000-000000000004',3000,'webpay','demo-token-4','AGTEST-4','demo-session-4','pending',true,now()-interval '2 days');
+
+DO $test$
+DECLARE v_result text;
+BEGIN
+ IF has_function_privilege('anon','public.close_abandoned_test_payment(uuid,text,text,text,integer,text,integer)','EXECUTE')
+ OR has_function_privilege('authenticated','public.close_abandoned_test_payment(uuid,text,text,text,integer,text,integer)','EXECUTE')
+ OR NOT has_function_privilege('service_role','public.close_abandoned_test_payment(uuid,text,text,text,integer,text,integer)','EXECUTE')
+ THEN RAISE EXCEPTION 'RPC permission test failed'; END IF;
+
+ v_result := public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000001','demo-token-1','AGTEST-1','demo-session-1',1,'INITIALIZED',-2);
+ IF v_result IS DISTINCT FROM 'not_eligible' THEN RAISE EXCEPTION 'Amount mismatch accepted'; END IF;
+ v_result := public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000002','demo-token-2','AGTEST-2','demo-session-2',3000,'INITIALIZED',-2);
+ IF v_result IS DISTINCT FROM 'not_eligible' THEN RAISE EXCEPTION 'Recent payment accepted'; END IF;
+ v_result := public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000003','demo-token-3','AGTEST-3','demo-session-3',3000,'INITIALIZED',-2);
+ IF v_result IS DISTINCT FROM 'not_eligible' THEN RAISE EXCEPTION 'Approved payment accepted'; END IF;
+ v_result := public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000001','demo-token-1','AGTEST-1','demo-session-1',6000,'AUTHORIZED',0);
+ IF v_result IS DISTINCT FROM 'not_eligible' THEN RAISE EXCEPTION 'Authorized provider state accepted'; END IF;
+
+ v_result := public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000001','demo-token-1','AGTEST-1','demo-session-1',6000,'INITIALIZED',NULL);
+ IF v_result IS DISTINCT FROM 'closed' THEN RAISE EXCEPTION 'Old TEST closure failed'; END IF;
+ IF (SELECT quantity FROM public.offers WHERE id='10000000-0000-4000-8000-000000000001') IS DISTINCT FROM 7
+ OR (SELECT status FROM public.orders WHERE id='20000000-0000-4000-8000-000000000001') IS DISTINCT FROM 'cancelled'
+ OR (SELECT local_closure_reason FROM public.payments WHERE id='30000000-0000-4000-8000-000000000001') IS DISTINCT FROM 'TEST_ABANDONED_INITIALIZED_NO_CODE'
+ OR (SELECT is_active FROM public.offers WHERE id='10000000-0000-4000-8000-000000000001') IS DISTINCT FROM false
+ THEN RAISE EXCEPTION 'Atomic closure invariant failed'; END IF;
+
+ v_result := public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000001','demo-token-1','AGTEST-1','demo-session-1',6000,'INITIALIZED',NULL);
+ IF v_result IS DISTINCT FROM 'already_closed'
+ OR (SELECT quantity FROM public.offers WHERE id='10000000-0000-4000-8000-000000000001') IS DISTINCT FROM 7
+ THEN RAISE EXCEPTION 'Repeated request restored stock again'; END IF;
+
+ -- Missing-offer fault injection: the RPC must roll back payment and order changes.
+ BEGIN
+  PERFORM public.close_abandoned_test_payment('30000000-0000-4000-8000-000000000004','demo-token-4','AGTEST-4','demo-session-4',3000,'INITIALIZED',-2);
+  RAISE EXCEPTION 'Failure test unexpectedly succeeded';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'TEST stock restoration failed' THEN RAISE; END IF;
+ END;
+ IF (SELECT status FROM public.payments WHERE id='30000000-0000-4000-8000-000000000004') IS DISTINCT FROM 'pending'
+ OR (SELECT status FROM public.orders WHERE id='20000000-0000-4000-8000-000000000004') IS DISTINCT FROM 'pending'
+ THEN RAISE EXCEPTION 'Failure did not roll back'; END IF;
+ IF (SELECT status FROM public.payments WHERE id='30000000-0000-4000-8000-000000000003') IS DISTINCT FROM 'approved'
+ THEN RAISE EXCEPTION 'Approved payment altered'; END IF;
+ RAISE NOTICE 'All isolated SQL assertions passed';
+END
+$test$;
+ROLLBACK;

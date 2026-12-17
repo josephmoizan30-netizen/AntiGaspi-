@@ -56,7 +56,7 @@ async function checkPayment(){
         lastStatus=payment.status;
         switch(lastStatus){
             case 'approved':showResult('✓','success','¡Pago exitoso!','Tu pago de prueba ha sido confirmado.',payment.amount);break;
-            case 'rejected':showResult('✕','danger','Pago rechazado','El pago no fue autorizado.',payment.amount);break;
+            case 'rejected':showResult('✕','danger','Pago no completado','No se confirmó la autorización de este pago.',payment.amount);break;
             case 'refunded':showResult('↩','success','Pago reembolsado','Tu pago de prueba figura como reembolsado.',payment.amount);break;
             case 'pending':showResult('…','warning','Pago pendiente','Tu pago sigue pendiente de verificación. No realices otro pago.',payment.amount);break;
             default:resetResult('Estado por verificar','Consulta tus pedidos. No realices otro pago.');
