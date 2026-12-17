@@ -77,3 +77,48 @@ footer strong,footer span,footer small{display:block;margin:3px}footer strong{co
 
 #dashboard button[data-action="orders"]{background:var(--green);color:#fff;border-color:transparent}
 #dashboard button[data-action="orders"]:hover{background:var(--green-hover);color:#fff}
+
+/* Internal screens — same ecological identity as the approved home. */
+.screen-heading{background:#e5f3df;border:1px solid #d3e6ce;border-radius:var(--radius);padding:22px 20px;margin:0 0 20px}
+.screen-heading h1,.screen-heading h2{color:#10452a;margin:0;font-size:clamp(26px,5vw,36px);overflow-wrap:anywhere}
+.screen-heading p{color:#375543;margin:9px 0 0;font-size:15px;line-height:1.5}
+section:not(#home)>button[data-action="home"]:first-child,section:not(#home)>button[data-action="account"]:first-child{border:0;background:transparent;padding-left:0;color:var(--green)}
+#profile,#merchantProfile{position:relative;margin:0 0 20px;border-left:4px solid var(--leaf);padding:22px 20px}
+#profile h3,#merchantProfile h3{font-size:23px;margin-bottom:7px}
+#profile p,#merchantProfile p{margin-bottom:5px;color:var(--muted);overflow-wrap:anywhere}
+#profile p:last-child,#merchantProfile p:last-child{display:inline-block;background:#e5f3df;color:var(--green);font-size:13px;font-weight:750;border-radius:999px;padding:5px 11px;margin:8px 0 0}
+.action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.action-grid button,.action-grid button[data-action="orders"]{display:flex;align-items:center;justify-content:center;min-height:98px;margin:0;padding:14px 10px;background:#fff;color:var(--green);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);font-size:16px}
+.action-grid button[data-action="offers"],.action-grid button[data-action="publish"]{background:var(--green);border-color:var(--green);color:#fff}
+.action-grid button:not(:disabled):hover{background:#e5f3df;color:var(--green-hover)}
+.session-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--line);padding-top:10px}
+.session-actions button{font-size:14px;margin:0}
+#offers{max-width:880px}
+#offerList,#myOfferList,#receivedList,#ordersList,#businessList{display:grid;gap:16px;min-width:0}
+#offerList>.card,#myOfferList>.card,#receivedList>.card,#ordersList>.card,#businessList>.card{margin:0;min-width:0;border-top:4px solid #81b581}
+#offerList>.card{display:flex;flex-direction:column}
+#offerList .card>button{margin-top:auto}
+#offerList .card .price:not(:first-of-type){margin:10px 0;font-size:22px}
+#offerList .card input[type=number]{max-width:120px}
+#offerList>.card>p:empty,.card>p:empty,.card>div>p:empty{display:none}
+#offerList>p,#myOfferList>p,#receivedList>p,#ordersList>p,#businessList>p{margin:0;color:var(--muted)}
+#ordersList>.card>div,#receivedList>.card>div,#orderDetails>div{border-top:1px solid var(--line);padding-top:8px;margin-top:12px}
+#businesses>h3{margin:26px 0 0}
+#signup form,#login form,#publish form,#businesses form{margin-top:0}
+form label:first-child{margin-top:0}
+form label{margin-bottom:4px}
+form input,form select,form textarea{margin-top:0}
+form button:last-child{margin-top:20px}
+form input:focus,form select:focus,form textarea:focus{border-color:var(--green)}
+#discountPreview{margin:0 0 16px}
+#confirmation .screen-heading{border-left:5px solid var(--green)}
+#confirmation>button[data-action="orders"]{background:var(--green);color:white}
+.brand-link{display:flex;align-items:center;gap:8px;text-decoration:none;color:#10452a;font-size:25px;letter-spacing:-1.5px;font-weight:850;line-height:1}
+.brand-link img{width:34px;height:49px;object-fit:contain;border-radius:8px}
+.brand-link small{display:block;font-size:9px;letter-spacing:3px;margin-top:4px;color:var(--muted)}
+.button-link{display:block;background:var(--green);color:#fff;padding:14px 18px;border-radius:13px;min-height:48px;text-decoration:none;text-align:center;font-weight:700}
+.legacy-page{max-width:680px}
+@media(min-width:700px){#offerList{grid-template-columns:repeat(2,minmax(0,1fr))}#offerList>p{grid-column:1/-1}}
+@media(max-width:359px){.screen-heading{padding:18px 16px}.action-grid{gap:8px}.action-grid button{font-size:14px;padding:10px 6px}.session-actions button{padding:10px 8px}.brand-link{font-size:21px}}
+#dashboard .action-grid button[data-action="orders"]{background:#fff;color:var(--green);border-color:var(--line)}
+#dashboard .action-grid button[data-action="orders"]:hover{background:#e5f3df;color:var(--green-hover)}

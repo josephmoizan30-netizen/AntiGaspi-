@@ -20,8 +20,8 @@ before(async()=>{
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
 });
 after(async()=>{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));});
-async function mobile(t){
-  const context=await browser.newContext({viewport:{width:360,height:800},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:'America/Santiago',locale:'es-CL'});
+async function mobile(t,width=360){
+  const context=await browser.newContext({viewport:{width,height:800},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:'America/Santiago',locale:'es-CL'});
   t.after(()=>context.close());
   const page=await context.newPage(),unexpected=[],errors=[],webpay=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
@@ -73,4 +73,31 @@ test('mobile merchant: register pending business, approved offer, toggle, orders
   // Seed an isolated paid fixture; merchant never creates or changes a payment.
   await p.evaluate(()=>{const {ids,state}=window.__antigaspiFixture;state.orders.push({id:ids.order,customer_id:ids.customer,offer_id:ids.offer,status:'paid',quantity:1,total_amount:3000,created_at:new Date().toISOString()});});
   await click(p,'myOffers','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','📋 Pedidos recibidos');await contains(p,'#receivedList','Pagado');await click(p,'receivedOrders','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','💰 Mis ventas');await contains(p,'#receivedList','3.000');await click(p,'receivedOrders','← Volver a mi cuenta');await p.locator('#merchant').waitFor();await click(p,'merchant','Cerrar sesión');await p.locator('#home').waitFor();assert.equal(await p.locator('#merchantProfile').textContent(),'');assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+});
+
+test('ecological internal screens fit narrow Android and iPhone-sized viewports',async t=>{
+  for(const width of [320,390]){
+    const {page:p,errors,unexpected}=await mobile(t,width);
+    async function verify(section){
+      await p.locator('#'+section).waitFor();
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,section+' horizontal overflow at '+width);
+      assert.ok(await p.locator('#'+section+' .screen-heading').isVisible());
+    }
+    await click(p,'home','Crear cuenta');await verify('signup');
+    await click(p,'signup','← Volver al inicio');await click(p,'home','Iniciar sesión');await verify('login');
+    await p.locator('#loginEmail').fill('cliente@example.invalid');await p.locator('#loginPassword').fill('TestPassword123!');await click(p,'login','Entrar');await verify('dashboard');
+    await click(p,'dashboard','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');await verify('offers');
+    await click(p,'offers','← Volver al inicio');await click(p,'home','Mi cuenta');await verify('dashboard');
+    await click(p,'dashboard','📦 Mis pedidos');await verify('orders');
+    await click(p,'orders','← Volver a mi cuenta');await verify('dashboard');await click(p,'dashboard','Cerrar sesión');
+    await login(p,'comerciante@example.invalid');await verify('merchant');
+    for(const [action,section] of [['🏪 Mi comercio','businesses'],['➕ Publicar oferta','publish'],['📦 Mis ofertas','myOffers'],['📋 Pedidos recibidos','receivedOrders'],['💰 Mis ventas','receivedOrders']]){
+      await click(p,'merchant',action);await verify(section);
+      await click(p,section,'← Volver a mi cuenta');await verify('merchant');
+    }
+    await p.goto(origin+'/payment-result.html');await p.getByRole('heading',{name:'Pago no identificado'}).waitFor();
+    assert.equal(await p.locator('.environment').textContent(),'Modo TEST');
+    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'payment result overflow at '+width);
+    assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  }
 });

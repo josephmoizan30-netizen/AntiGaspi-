@@ -1,15 +1,19 @@
-*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#edf5ec;color:#174b36}header{background:#16743e;color:white;padding:25px;text-align:center;font-size:27px;font-weight:bold}main{max-width:450px;margin:30px auto;padding:20px}.card{background:white;padding:30px;border-radius:20px;text-align:center;box-shadow:0 4px 15px #00000015}.symbol{width:80px;height:80px;margin:auto;border-radius:50%;background:#b7791f;color:white;font-size:45px;line-height:80px}h1{font-size:27px}.price{font-size:34px;font-weight:bold;margin:20px 0}.test{background:#fff3cd;padding:12px;border-radius:10px;font-weight:bold}button,.button{display:block;width:100%;border:none;background:#16743e;color:white;padding:17px;border-radius:12px;font-size:17px;text-decoration:none;cursor:pointer;margin-top:12px}.secondary{background:#e8f3e8;color:#174b36}button:disabled{opacity:.6;cursor:wait}.small{color:#52665a;font-size:13px;margin-top:20px}#feedback{min-height:2em;font-size:14px;line-height:1.5}#feedback.error{color:#a12626}
-.symbol.success{background:#16743e}
-.symbol.danger{background:#c62828}
-.symbol.warning{background:#b7791f}
-/* Shared ecological brand: presentation only, payment logic unchanged. */
-body{background:#f5f7f1;color:#193c2a;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;line-height:1.55}
-header{background:#fff;color:#166534;border-bottom:1px solid #d5e1d4;padding:18px;font-size:24px;letter-spacing:-.04em}
-main{margin:16px auto;padding:16px}
-.card{border:1px solid #d5e1d4;border-radius:24px;padding:24px;box-shadow:0 7px 24px rgba(25,60,42,.07);overflow-wrap:anywhere}
-h1{line-height:1.2;letter-spacing:-.04em}
-.test{background:#fff0c9;color:#754c00;font-size:13px}
-button,.button{background:#166534;min-height:48px;font-weight:700;border-radius:13px}
-.secondary{background:#e5f3df;color:#166534}
-.price{color:#166534;font-variant-numeric:tabular-nums}
-button:focus-visible,a:focus-visible{outline:3px solid #ba8100;outline-offset:3px}
+/* Payment result uses the main AntiGaspi palette and shared brand header. */
+.payment-page main{max-width:520px;min-height:65vh;padding:26px 20px 40px}
+.payment-page .card{text-align:center;padding:24px;margin:0}
+.payment-page .test{margin:0 0 22px}
+.payment-page .symbol{display:grid;place-items:center;width:76px;height:76px;margin:0 auto 20px;border-radius:50%;background:#fff0c9;color:#754c00;font-size:40px;font-weight:800}
+.payment-page .symbol.success{background:#e5f3df;color:#166534}
+.payment-page .symbol.danger{background:#fce4e4;color:#9f2924}
+.payment-page .symbol.warning{background:#fff0c9;color:#754c00}
+.payment-page h1{font-size:clamp(24px,5.5vw,32px);line-height:1.17;margin:0 0 12px}
+.payment-page .price{font-size:clamp(28px,7vw,36px);margin:20px 0}
+.payment-page .price:empty,.payment-page #feedback:empty,.payment-page #last:empty{display:none}
+.payment-page #message{background:none;border:0;padding:0;margin:0 0 16px;font-weight:400}
+.payment-page button.secondary{background:#e5f3df;color:var(--green)}
+.payment-page button.secondary:hover{background:#d3e8cb;color:var(--green-hover)}
+.payment-page .button{display:block;min-height:48px;padding:14px;border-radius:13px;background:var(--green);color:#fff;font-weight:700;text-decoration:none;text-align:center;margin:16px 0}
+.payment-page .button:hover{background:var(--green-hover)}
+.payment-page .small,.payment-page #feedback{font-size:13px;color:var(--muted);margin:12px 0 0}
+.payment-page #feedback.error{color:#9f2924}
+@media(max-width:359px){.payment-page main{padding:16px 12px 30px}.payment-page .card{padding:18px 15px}}
