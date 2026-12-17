@@ -35,7 +35,7 @@ function harness(script='app'){
         },
         from(table){
             const filters={};let columns,one=false;
-            const q={select(v){columns=v;return q;},eq(k,v){filters[k]=v;return q;},order(){return q;},abortSignal(){return q;},
+            const q={select(v){columns=v;return q;},eq(k,v){filters[k]=v;return q;},order(){return q;},in(k,v){filters[k]=v;return q;},abortSignal(){return q;},
                 single(){one=true;return q;},maybeSingle(){one=true;return q;},
                 then(resolve){
                     state.queries.push({table,columns,filters:{...filters}});
@@ -48,7 +48,7 @@ function harness(script='app'){
                 }};
             return q;
         },
-        async rpc(fn,args){state.rpc.push({fn,args});return {data:true};}
+        async rpc(fn,args){state.rpc.push({fn,args});if(state.rpcGate)await state.rpcGate.promise;return {data:state.rpcResult??true};}
     };
     const world={document,location:{origin:'https://example.invalid',pathname:'/index.html',search:'?payment_id='+P,assign(){}},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,confirm:()=>true,console,
         fetch:async(url,opts)=>{
@@ -140,4 +140,48 @@ test('receipt hides payment if its owner or amount changes and clears on logout'
     assert.equal(h.get('title').textContent,'¡Pago exitoso!');
     h.signOut();
     assert.equal(h.get('title').textContent,'Inicia sesión');assert.equal(h.get('amount').textContent,'');
+});
+
+function pickupHarness(role){
+    const h=harness();h.state.role=role;h.state.order.status='paid';
+    const area=h.execute(`(async()=>{const context=await identity('${role}');const c=document.createElement('div');addPickupControls(c,state.order,context);return c;})()`);
+    return {h,area};
+}
+test('pickup customer sees only returned valid code, with order ID sent to RPC',async()=>{
+    const {h,area}=pickupHarness('customer');const c=await area;
+    const [label,info,code,button,copy]=c.children[0].children;
+    assert.equal(code.hidden,true);h.state.rpcResult=P;
+    await button.onclick();
+    assert.equal(code.value,P);assert.equal(code.hidden,false);assert.equal(copy.hidden,false);
+    assert.equal(h.state.rpc[0].fn,'issue_test_pickup_code');
+    assert.equal(h.state.rpc[0].args.p_order_id,O);
+});
+test('merchant sends code only after validation and confirmation, never updates payment',async()=>{
+    const {h,area}=pickupHarness('merchant');const c=await area;
+    const [,info,code,button]=c.children[0].children;
+    code.value='invalid';await button.onclick();assert.equal(h.state.rpc.length,0);
+    code.value=P;h.state.rpcResult=false;await button.onclick();
+    assert.ok(info.textContent.includes('inválido'));
+    assert.equal(h.state.rpc[0].fn,'collect_test_pickup');assert.equal(h.state.rpc[0].args.p_code,P);
+    assert.equal(h.state.rpc[0].args.p_order_id,O);
+});
+test('logout during code issuance prevents disclosure',async()=>{
+    const {h,area}=pickupHarness('customer');const c=await area;
+    const [,,code,button,copy]=c.children[0].children;
+    h.state.rpcResult=P;h.state.rpcGate=deferred();
+    const pending=button.onclick();await spin(()=>h.state.rpc.length===1);
+    h.signOut();h.state.rpcGate.resolve();await pending;
+    assert.equal(code.hidden,true);assert.equal(code.value,'');assert.equal(copy.hidden,true);
+});
+test('merchant confirmation reports success only after a true RPC result',async()=>{
+    const {h,area}=pickupHarness('merchant');const c=await area;
+    const [,,code,button]=c.children[0].children;
+    code.value=P;h.state.rpcResult=true;await button.onclick();
+    assert.equal(code.value,'');
+    assert.equal(h.get('message').textContent,'Retiro confirmado.');
+});
+test('pickup remains unavailable in published UI before backend deployment',async()=>{
+    const h=harness();
+    const area=await h.execute(`(async()=>{const a=document.createElement('div');const context=await identity('customer');renderOrder(a,{...state.order,status:'paid'},'TEST',context);return a;})()`);
+    assert.ok(!area.textContent.includes('Mostrar código de retiro'));
 });

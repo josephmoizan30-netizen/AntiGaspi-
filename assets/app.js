@@ -16,6 +16,8 @@ function updateDiscountPreview(){const a=Number(val('originalPrice')),b=Number(v
 function statusLabel(s){return ({pending:'Pendiente de pago',paid:'Pagado',cancelled:'Cancelado',canceled:'Cancelado',expired:'Expirado',completed:'Completado',collected:'Retirado'})[s]||s;}
 function result(r){if(r.error)throw r.error;return r.data;}
 function fail(e){message(errorMessage(e));}
+// Enable only after the TEST-only pickup migration has been deployed and verified.
+const TEST_PICKUP_ENABLED=false;
 let db, authRevision=0, authUserId;
 function assertCurrent(revision,userId){
     if(revision!==authRevision || (userId!==undefined && authUserId!==userId)){
@@ -56,7 +58,7 @@ async function ownBusinesses(){
 async function loadBusinesses(){show('businesses');const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');});}catch(e){list.textContent='';fail(e);}}
 async function openOfferForm(){show('publish');const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
 async function merchantOffers(){show('myOffers');const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
-async function merchantOrders(sales){show('receivedOrders');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.eq('status','paid');const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos con estado Pagado');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title));}catch(e){list.textContent='';fail(e);}}
+async function merchantOrders(sales){show('receivedOrders');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.in('status',['paid','collected']);const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos pagados o retirados');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title,sales?null:{revision,user:{id:authUserId},profile:{role:'merchant'}}));}catch(e){list.textContent='';fail(e);}}
 const cancellingOrders=new Set(),payingOrders=new Set();
 async function ownedPendingOrder(id, context){
     if(!uuid(id)) throw new UserError('Pedido no válido.');
@@ -73,7 +75,60 @@ async function paymentRows(id, context){
     assertCurrent(context.revision,context.user.id);
     return validatePayments(rows,id,context.user.id);
 }
-function renderOrder(list,o,title,context=null){const c=card(list);text(c,'h3',title||'Oferta no disponible');text(c,'p','Cantidad: '+o.quantity);text(c,'p','Número de reserva: '+o.id);text(c,'p','Total: '+money(o.total_amount),'price');const s=text(c,'span',statusLabel(o.status),'status');if(['pending','cancelled','canceled','expired'].includes(o.status))s.classList.add(o.status);if(context&&o.status==='pending')addPaymentControls(c,o,true,context);}
+function renderOrder(list,o,title,context=null){const c=card(list);text(c,'h3',title||'Oferta no disponible');text(c,'p','Cantidad: '+o.quantity);text(c,'p','Número de reserva: '+o.id);text(c,'p','Total: '+money(o.total_amount),'price');const s=text(c,'span',statusLabel(o.status),'status');if(['pending','cancelled','canceled','expired'].includes(o.status))s.classList.add(o.status);if(context?.profile.role==='customer'&&o.status==='pending')addPaymentControls(c,o,true,context);if(TEST_PICKUP_ENABLED&&context&&o.status==='paid')addPickupControls(c,o,context);}
+// Authorization, test eligibility and one-time consumption are enforced by the RPCs.
+function addPickupControls(c,o,context){
+    const isCustomer=context.profile.role==='customer';
+    const area=document.createElement('div');c.appendChild(area);
+    text(area,'p','RETIRO — MODO TEST','test');
+    const info=text(area,'p','');
+    const visibleCode=document.createElement('input');
+    visibleCode.type='text';visibleCode.autocomplete='off';visibleCode.spellcheck=false;
+    visibleCode.setAttribute('aria-label',isCustomer?'Tu código de retiro':'Código de retiro del cliente');
+    visibleCode.placeholder=isCustomer?'Código de retiro':'Pega el código completo';visibleCode.readOnly=isCustomer;
+    visibleCode.hidden=isCustomer;area.appendChild(visibleCode);
+    const button=text(area,'button',isCustomer?'Mostrar código de retiro':'Validar retiro');
+    const copy=isCustomer?text(area,'button','Copiar código'):null;
+    if(copy){copy.hidden=true;copy.onclick=async()=>{
+        try{
+            assertCurrent(context.revision,context.user.id);
+            if(!uuid(visibleCode.value))return;
+            await navigator.clipboard.writeText(visibleCode.value);
+            assertCurrent(context.revision,context.user.id);info.textContent='Código copiado.';
+        }catch(e){info.textContent='Selecciona y copia el código manualmente.';}
+    };}
+    button.onclick=async()=>{
+        if(button.disabled)return;
+        button.disabled=true;
+        try{
+            assertCurrent(context.revision,context.user.id);
+            const current=await identity(isCustomer?'customer':'merchant');
+            assertCurrent(context.revision,current.user.id);
+            if(current.user.id!==context.user.id||!uuid(o.id))throw new UserError('Pedido no válido.');
+            if(isCustomer){
+                const code=result(await db.rpc('issue_test_pickup_code',{p_order_id:o.id}));
+                assertCurrent(context.revision,context.user.id);
+                if(!uuid(code))throw new UserError('Retiro no disponible.');
+                visibleCode.value=code;visibleCode.hidden=false;copy.hidden=false;
+                info.textContent='Muestra este código solo al comercio al retirar tu pedido.';
+            }else{
+                const code=visibleCode.value.trim();
+                if(!uuid(code))throw new UserError('Introduce el código completo.');
+                if(!confirm('¿Confirmas que entregaste este pedido al cliente?'))return;
+                const accepted=result(await db.rpc('collect_test_pickup',{p_order_id:o.id,p_code:code}));
+                assertCurrent(context.revision,context.user.id);
+                if(accepted!==true)throw new UserError('Código inválido o retiro no disponible.');
+                visibleCode.value='';await merchantOrders(false);
+                assertCurrent(context.revision,context.user.id);message('Retiro confirmado.');
+            }
+        }catch(e){
+            if(context.revision===authRevision){
+                if(isCustomer){visibleCode.value='';visibleCode.hidden=true;copy.hidden=true;}
+                info.textContent=e instanceof UserError?e.message:'No se pudo verificar el retiro. Actualiza tus pedidos.';
+            }
+        }finally{button.disabled=false;}
+    };
+}
 async function addPaymentControls(c,o,allowCancel,context){
     const area=document.createElement('div');c.appendChild(area);
     text(area,'p','WEBPAY — MODO DE PRUEBA. Sin cobro real.','test');

@@ -18,3 +18,12 @@
 ## Essai Transbank encore nécessaire
 
 Aucune offre active disponible. Créer une NOUVELLE offre de démonstration et un nouveau compte client TEST dans un environnement coordonné. Depuis le site, réserver, suivre Webpay TEST en utilisant uniquement les moyens de test officiels, confirmer le retour avec le bon ID de paiement, puis vérifier la commande/stock. Tester également refus, abandon et réconciliation. Ne jamais utiliser de vraie carte ni modifier les deux paiements approuvés historiques. Ne pas présenter les tests SQL simulés comme une transaction Transbank.
+
+## Vérification suivante — 17 décembre 2026
+
+- Le dernier paiement Webpay TEST de 3 000 CLP est enregistré approved et sa commande paid, pour une offre de démonstration de Panadería AntiGaspi test. Référence AGTEST vérifiée et fonctions de création/retour configurées avec le domaine d'intégration Webpay. Le créneau de retrait est ouvert au moment du contrôle.
+- Lecture SQL sous le rôle authenticated et les identités client/commerçant propriétaires : chacun voit la commande payée (une ligne, 3 000 CLP côté commerce). Il ne s'agit pas d'un test du navigateur connecté au compte commerçant.
+- Les trois paiements historiques abandonnés sont rejetés et leurs commandes annulées. Aucune ligne de paiement n'a été modifiée pendant cette vérification.
+- Interface TEST préparée (code privé côté client, saisie et confirmation côté commerçant, mise à jour de l'affichage, contrôle de session et état payé/retiré dans les ventes). Le drapeau TEST_PICKUP_ENABLED reste false tant que la migration n'a pas été autorisée, appliquée et testée sur Supabase.
+- Déploiement de la migration bloqué par le contrôle d'autorisation. Le brouillon reste intact; aucun schéma ou RPC de retrait n'a été créé. La validation serveur et la répétition réelle du retrait restent à tester après autorisation explicite.
+- Tests Node locaux : flows, security et reconcile, y compris les tests d'interface simulés du retrait. Ne pas confondre les mocks avec la validation réelle de Supabase.
