@@ -153,3 +153,10 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--green)
 .nearby-notice{background:#e5f3df;border:1px solid #c2dfbc;color:#10452a;padding:13px 16px;border-radius:13px;font-weight:750;margin:0 0 12px}
 .refresh-offers{background:#fff;color:var(--green);border-color:var(--line);margin:0 0 16px;font-size:14px}
 .refresh-offers:not(:disabled):hover{background:#e5f3df;color:var(--green)}
+.install-panel{max-width:680px;margin:20px auto 0;padding:18px;background:#fff;border:1px solid var(--line);border-radius:var(--radius)}
+.install-heading{display:flex;align-items:center;gap:13px;margin-bottom:9px}
+.install-heading img{flex:none;border-radius:12px;object-fit:contain}
+.install-heading h3{margin:0 0 4px;font-size:18px}
+.install-heading p,.install-panel p{color:var(--muted);font-size:14px;margin:0 0 8px}
+.install-panel summary{color:var(--green);font-weight:750;cursor:pointer;padding:10px 0;min-height:44px}
+.install-panel #installStatus:empty{display:none}

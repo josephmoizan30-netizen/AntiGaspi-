@@ -1,15 +1,20 @@
 <!DOCTYPE html>
 <html lang="es">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1; style-src 'self'; connect-src https://umubnryqnnsdifmhyjxu.supabase.co; img-src 'self' data:; base-uri 'none'; object-src 'none'; form-action 'self' https://webpay3gint.transbank.cl https://umubnryqnnsdifmhyjxu.supabase.co">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1; style-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src https://umubnryqnnsdifmhyjxu.supabase.co; img-src 'self' data:; base-uri 'none'; object-src 'none'; form-action 'self' https://webpay3gint.transbank.cl https://umubnryqnnsdifmhyjxu.supabase.co">
 <meta name="theme-color" content="#166534">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./assets/ag-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AntiGaspi">
 <title>AntiGaspi Chile</title><link rel="icon" type="image/webp" href="./assets/brand-ag.webp">
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
 <script defer src="./assets/security.js"></script>
 <script defer src="./assets/geo.js"></script>
 <script defer src="./assets/notifications.js"></script>
 <script defer src="./assets/app.js?v=20261217-alerts"></script>
-<link rel="stylesheet" href="./assets/app.css?v=20261217-alerts"></head><body><header class="site-header"><div class="header-inner">
+<script defer src="./assets/install.js"></script>
+<link rel="stylesheet" href="./assets/app.css?v=20261217-install"></head><body><header class="site-header"><div class="header-inner">
 <button class="brand" type="button" data-action="home" aria-label="AntiGaspi Chile, inicio"><img src="./assets/brand-ag.webp" alt="" width="40" height="52"><span>Anti<span class="brand-green">Gaspi</span><small>CHILE</small></span></button>
 <span class="environment">Modo TEST</span>
 </div></header><main>
@@ -29,7 +34,7 @@
 <div class="account-actions"><button type="button" data-action="signup-customer">Crear cuenta</button><button type="button" data-action="login">Iniciar sesión</button></div>
 <button id="accountButton" hidden type="button" data-action="account">Mi cuenta</button>
 <div class="merchant-invite"><div><h3>¿Tienes un comercio?</h3><p>Da una segunda oportunidad a tus excedentes.</p></div><button type="button" data-action="signup-merchant">Soy comerciante</button></div></div>
-</section>
+<div class="install-panel" id="installPanel"><div class="install-heading"><img src="./assets/ag-icon-192.png" alt="" width="48" height="48"><div><h3>Instala AntiGaspi en tu teléfono</h3><p>Acceso directo desde tu pantalla de inicio.</p></div></div><button id="installButton" type="button" hidden>Instalar AntiGaspi</button><details><summary>Cómo instalar en Android o iPhone</summary><p><strong>Android:</strong> abre esta página en Chrome, toca el menú ⋮ y elige «Instalar aplicación» o «Añadir a pantalla de inicio».</p><p><strong>iPhone:</strong> abre esta página en Safari, toca Compartir y «Añadir a pantalla de inicio». Activa «Abrir como app web» si aparece.</p><p>Se necesita Internet para consultar ofertas, reservar y pagar. Versión TEST.</p></details><p id="installStatus" role="status"></p></div></section>
 <section id="signup" hidden><button type="button" data-action="home">← Volver al inicio</button><div class="screen-heading"><h2>Crear cuenta</h2><p>Crea tu cuenta para comprar packs o publicar tus excedentes.</p></div><form method="post" id="signupForm"><label for="fullName">Nombre completo</label><input id="fullName" autocomplete="name" placeholder="Nombre completo" required><label for="signupEmail">Correo electrónico</label><input id="signupEmail" autocomplete="email" type="email" placeholder="Correo electrónico" required><label for="signupPassword">Contraseña (mínimo 8 caracteres)</label><input id="signupPassword" autocomplete="new-password" type="password" minlength="8" placeholder="Contraseña" required><label for="role">Tipo de cuenta</label><select id="role"><option value="customer">Cliente</option><option value="merchant">Comerciante</option></select><button>Registrarme</button></form></section>
 <section id="login" hidden><button type="button" data-action="home">← Volver al inicio</button><div class="screen-heading"><h2>Iniciar sesión</h2><p>Accede a tus ofertas, pedidos y cuenta.</p></div><form method="post" id="loginForm"><label for="loginEmail">Correo electrónico</label><input id="loginEmail" autocomplete="username" type="email" placeholder="Correo electrónico" required><label for="loginPassword">Contraseña</label><input id="loginPassword" autocomplete="current-password" type="password" placeholder="Contraseña" required><button>Entrar</button></form></section>
 <section id="dashboard" hidden><div class="screen-heading"><h2>Mi cuenta</h2></div><div id="profile"></div><div class="action-grid"><button type="button" data-action="offers">Explorar ofertas</button><button type="button" data-action="orders">📦 Mis pedidos</button><button class="notification-entry" type="button" data-action="notifications">🔔 Notificaciones</button></div><div class="session-actions"><button type="button" data-action="home">Volver al inicio</button><button type="button" data-action="logout">Cerrar sesión</button></div></section>

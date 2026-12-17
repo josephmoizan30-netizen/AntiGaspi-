@@ -12,9 +12,9 @@ before(async()=>{
   server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     const filename=p==='/'?'index.html':p.slice(1);
-    if(!/^(?:index\.html|payment-result\.html|assets\/[a-z-]+\.(?:css|js|webp))$/.test(filename)){res.writeHead(404).end();return;}
+    if(!/^(?:index\.html|payment-result\.html|offline\.html|manifest\.webmanifest|service-worker\.js|assets\/[a-z0-9-]+\.(?:css|js|webp|png))$/.test(filename)){res.writeHead(404).end();return;}
     const file=path.join(root,filename);if(!fs.existsSync(file)){res.writeHead(404).end();return;}
-    res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':filename.endsWith('.webp')?'image/webp':'application/javascript');res.end(fs.readFileSync(file));
+    res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':filename.endsWith('.webp')?'image/webp':filename.endsWith('.png')?'image/png':filename.endsWith('.webmanifest')?'application/manifest+json':'application/javascript');res.end(fs.readFileSync(file));
   });
   await new Promise(r=>server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
@@ -136,5 +136,18 @@ test('TEST notification center: private order alerts, pickup reminder, session r
   await login(p,'comerciante@example.invalid');await click(p,'merchant','🔔 Notificaciones');
   await contains(p,'#notificationList','Nueva reserva');await contains(p,'#notificationList','Pedido pagado');assert.equal(await p.locator('#notificationList .pickup').count(),0);
   assert.equal((await state(p)).calls.some(c=>c.op==='update'||c.op==='insert'||c.rpc),false);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+
+test('mobile install experience exposes branded manifest, installation help and only generic offline cache',async t=>{
+  const {page:p,errors,unexpected}=await mobile(t);
+  await contains(p,'#installPanel','Instala AntiGaspi en tu teléfono');
+  await p.locator('#installPanel summary').click();await contains(p,'#installPanel','Android:');await contains(p,'#installPanel','iPhone:');
+  const manifest=await p.locator('link[rel=manifest]').getAttribute('href');assert.equal(manifest,'./manifest.webmanifest');
+  await p.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  await p.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+  const cached=await p.evaluate(async()=>{const cache=await caches.open('antigaspi-offline-v1');return (await cache.keys()).map(r=>new URL(r.url).pathname).sort();});
+  assert.deepEqual(cached,['/assets/offline.css','/offline.html']);
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
