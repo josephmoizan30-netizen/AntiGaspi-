@@ -1,0 +1,160 @@
+\set ON_ERROR_STOP on
+DO $$ BEGIN
+ IF current_database()<>'antigaspi_order_disposable_test' OR to_regclass('public.orders') IS NOT NULL THEN RAISE EXCEPTION 'Disposable empty database required'; END IF;
+END $$;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END $$;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+GRANT USAGE ON SCHEMA auth TO authenticated;
+CREATE TABLE public.profiles(id uuid PRIMARY KEY,role text);
+CREATE TABLE public.businesses(id uuid PRIMARY KEY,is_active boolean);
+CREATE TABLE public.offers(id uuid PRIMARY KEY,business_id uuid,quantity integer,sale_price integer,is_active boolean,pickup_end timestamptz);
+CREATE TABLE public.orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),offer_id uuid,customer_id uuid,quantity integer,total_amount integer,status text);
+CREATE TABLE public.payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,status text);
+CREATE OR REPLACE FUNCTION public.cancel_order(p_order_id uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_offer_id uuid;
+    v_quantity integer;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Debes iniciar sesion';
+    END IF;
+
+    SELECT offer_id, quantity
+    INTO v_offer_id, v_quantity
+    FROM public.orders
+    WHERE id = p_order_id
+    AND customer_id = auth.uid()
+    AND status = 'pending'
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION
+            'No se puede cancelar el pedido';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM public.payments
+        WHERE order_id = p_order_id
+        AND status IS DISTINCT FROM 'rejected'
+    ) THEN
+        RAISE EXCEPTION
+            'El pedido tiene un pago activo';
+    END IF;
+
+    UPDATE public.orders
+    SET status = 'cancelled'
+    WHERE id = p_order_id;
+
+    UPDATE public.offers
+    SET quantity = quantity + v_quantity
+    WHERE id = v_offer_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Oferta no encontrada';
+    END IF;
+
+    RETURN true;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.reserve_offer(p_offer_id uuid, p_quantity integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_price integer;
+    v_order_id uuid;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Debes iniciar sesion';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM public.profiles
+        WHERE id = auth.uid()
+        AND role = 'customer'
+    ) THEN
+        RAISE EXCEPTION 'Cliente no autorizado';
+    END IF;
+
+    IF p_quantity IS NULL OR p_quantity <= 0 THEN
+        RAISE EXCEPTION 'Cantidad invalida';
+    END IF;
+
+    UPDATE public.offers AS o
+    SET quantity = o.quantity - p_quantity
+    WHERE o.id = p_offer_id
+    AND o.quantity >= p_quantity
+    AND o.is_active = true
+    AND o.pickup_end > now()
+    AND EXISTS (
+        SELECT 1 FROM public.businesses b
+        WHERE b.id = o.business_id
+        AND b.is_active = true
+    )
+    RETURNING o.sale_price INTO v_price;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Oferta no disponible';
+    END IF;
+
+    INSERT INTO public.orders (
+        customer_id, offer_id, quantity,
+        total_amount, status
+    )
+    VALUES (
+        auth.uid(), p_offer_id, p_quantity,
+        v_price * p_quantity, 'pending'
+    )
+    RETURNING id INTO v_order_id;
+
+    RETURN v_order_id;
+END;
+$function$;
+
+\ir ../supabase/migrations-drafts/private-order-functions.sql
+BEGIN;
+DO $test$
+DECLARE c uuid:=gen_random_uuid(); x uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); f uuid:=gen_random_uuid(); o uuid; active_order uuid;
+BEGIN
+ INSERT INTO public.profiles VALUES(c,'customer'),(x,'customer'),(m,'merchant');
+ INSERT INTO public.businesses VALUES(b,true);
+ INSERT INTO public.offers VALUES(f,b,3,3000,true,now()+interval '1 day');
+ IF has_function_privilege('anon','public.reserve_offer(uuid,integer)','EXECUTE') OR has_function_privilege('anon','public.cancel_order(uuid)','EXECUTE') OR has_function_privilege('anon','antigaspi_order_private.reserve_offer(uuid,integer)','EXECUTE') THEN RAISE EXCEPTION 'anon privilege leak'; END IF;
+ IF (SELECT bool_or(prosecdef) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('reserve_offer','cancel_order')) THEN RAISE EXCEPTION 'Public functions still privileged'; END IF;
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',m::text,true);
+ BEGIN PERFORM public.reserve_offer(f,1); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Merchant reserved'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Cliente no autorizado' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',c::text,true);
+ BEGIN PERFORM public.reserve_offer(f,0); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Zero reserved'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Cantidad invalida' THEN RAISE; END IF; END;
+ o:=public.reserve_offer(f,2);
+ BEGIN PERFORM public.reserve_offer(f,2); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Overbooking accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Oferta no disponible' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',x::text,true);
+ BEGIN PERFORM public.cancel_order(o); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Other customer cancelled'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'No se puede cancelar el pedido' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',c::text,true);
+ IF public.cancel_order(o) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Cancellation failed'; END IF;
+ BEGIN PERFORM public.cancel_order(o); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Duplicate cancellation'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'No se puede cancelar el pedido' THEN RAISE; END IF; END;
+ active_order:=public.reserve_offer(f,1);
+ RESET ROLE;
+ INSERT INTO public.payments(order_id,status) VALUES(active_order,'approved');
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',c::text,true);
+ BEGIN PERFORM public.cancel_order(active_order); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Paid order cancelled'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'El pedido tiene un pago activo' THEN RAISE; END IF; END;
+ RESET ROLE;
+ IF (SELECT status FROM public.orders WHERE id=o)<>'cancelled' OR (SELECT total_amount FROM public.orders WHERE id=o)<>6000 OR (SELECT status FROM public.orders WHERE id=active_order)<>'pending' OR (SELECT quantity FROM public.offers WHERE id=f)<>2 OR (SELECT status FROM public.payments WHERE order_id=active_order)<>'approved' THEN RAISE EXCEPTION 'State invariant failed'; END IF;
+ RAISE NOTICE 'Private order function assertions passed';
+END $test$;
+ROLLBACK;
