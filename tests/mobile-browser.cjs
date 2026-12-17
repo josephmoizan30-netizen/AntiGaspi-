@@ -38,6 +38,7 @@ async function mobile(t,width=360){
     if(u.origin==='https://webpay3gint.transbank.cl'&&u.pathname==='/webpayserver/initTransaction'){
       webpay.push({method:r.method(),body:r.postData()});return route.fulfill({contentType:'text/html',body:'<h1>Webpay TEST simulado</h1>'});
     }
+    if(u.origin==='https://tile.openstreetmap.org')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});
     unexpected.push(r.url());return route.abort();
   });
   await page.goto(origin+'/');await page.locator('#home').waitFor();
@@ -149,5 +150,28 @@ test('mobile install experience exposes branded manifest, installation help and 
   const cached=await p.evaluate(async()=>{const cache=await caches.open('antigaspi-offline-v1');return (await cache.keys()).map(r=>new URL(r.url).pathname).sort();});
   assert.deepEqual(cached,['/assets/offline.css','/offline.html']);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+
+test('mobile map opens on demand, groups offers, filters, zooms, and does not send customer GPS',async t=>{
+  const {page:p,unexpected,errors}=await mobile(t,320);
+  const tileRequests=[];p.on('request',r=>{if(r.url().startsWith('https://tile.openstreetmap.org/'))tileRequests.push(r.url());});
+  await click(p,'home','Explorar ofertas');await contains(p,'#offerList','Pack ficticio');
+  assert.equal(tileRequests.length,0);
+  await p.locator('#mapToggle').click();await p.locator('.map-pin').waitFor();
+  assert.equal(await p.locator('.map-pin').count(),1);
+  await p.locator('.map-pin').click();await contains(p,'#mapSelection','Panaderia ficticia');
+  assert.equal(await p.locator('#mapSelection button').count(),1);
+  await p.locator('#mapZoomIn').click();await p.locator('.map-pin').waitFor();
+  await p.locator('#nearbyButton').click();await contains(p,'#offerList','km en línea recta');
+  await p.locator('.map-pin').click();await contains(p,'#mapSelection','km en línea recta');
+  await p.locator('#mapSelection button').click();
+  assert.equal(await p.locator('#offerList .card').evaluate(e=>document.activeElement===e),true);
+  assert.ok(tileRequests.length>0);assert.ok(tileRequests.every(u=>!u.includes('?')&&!u.includes('33.44')&&!u.includes('70.65')));
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await p.locator('#cityFilter').fill('Valparaiso');await contains(p,'#mapSummary','Todavía no hay comercios');assert.equal(await p.locator('.map-pin').count(),0);
+  await p.locator('#cityFilter').fill('Santiago');await p.locator('.map-pin').waitFor();
+  await p.locator('#clearLocation').click();assert.equal(await p.locator('#offerList .distance').count(),0);
+  await click(p,'offers','← Volver al inicio');assert.equal(await p.locator('#mapPanel').isVisible(),false);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });

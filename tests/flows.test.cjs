@@ -50,7 +50,7 @@ function harness(script='app'){
         },
         async rpc(fn,args){state.rpc.push({fn,args});if(state.rpcGate)await state.rpcGate.promise;return {data:state.rpcResult??true};}
     };
-    const world={document,location:{origin:'https://example.invalid',pathname:'/index.html',search:'?payment_id='+P,assign(){}},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,confirm:()=>true,console,
+    const world={AntiGaspiMap:{bind(){},clear(){},update(){}},document,location:{origin:'https://example.invalid',pathname:'/index.html',search:'?payment_id='+P,assign(){}},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,confirm:()=>true,console,
         fetch:async(url,opts)=>{
             state.requests.push({url,opts});
             if(state.gate)await state.gate.promise;

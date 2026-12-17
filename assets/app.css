@@ -160,3 +160,20 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--green)
 .install-heading p,.install-panel p{color:var(--muted);font-size:14px;margin:0 0 8px}
 .install-panel summary{color:var(--green);font-weight:750;cursor:pointer;padding:10px 0;min-height:44px}
 .install-panel #installStatus:empty{display:none}
+
+/* On-demand map, using only public merchant coordinates. */
+.map-panel{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:12px 0 20px;box-shadow:var(--shadow)}
+.map-panel p{font-size:13px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}
+.map-controls{display:flex;gap:8px;margin-bottom:8px}
+.map-controls button{width:auto;flex:0 0 auto;min-width:44px;padding:8px 12px;margin:0}
+.map-controls button:last-child{flex:1}
+#mapViewport{position:relative;overflow:hidden;height:300px;background:#e4eee1;border:1px solid var(--line);border-radius:12px;touch-action:none;cursor:grab}
+#mapViewport:active{cursor:grabbing}
+#mapTiles,#mapPins{position:absolute;inset:0;pointer-events:none}
+#mapTiles img{position:absolute;width:256px;height:256px;max-width:none;border:0;user-select:none}
+#mapPins .map-pin{position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;min-height:44px;border-radius:50%;border:2px solid white;background:#166534;color:white;box-shadow:0 2px 6px #0005;padding:0;margin:0;pointer-events:auto}
+#mapPins .map-pin[aria-pressed=true]{background:#a64b00}
+.map-attribution a{color:var(--green);text-decoration:underline}
+#mapSelection{border-top:1px solid var(--line);padding-top:10px}
+#mapSelection h3{margin:0;font-size:17px}
+.map-offer-link{font-size:14px;text-align:left}

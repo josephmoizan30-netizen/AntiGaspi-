@@ -17,3 +17,7 @@ Aplicación contra el desperdicio alimentario.
 
 Consultar [audit/SECURITY-REVIEW.md](audit/SECURITY-REVIEW.md) y el diagnóstico propuesto [audit/supabase-read-only.sql](audit/supabase-read-only.sql).
 La seguridad del servidor, las políticas RLS y las funciones Edge deben verificarse antes del despliegue. No incluir claves secretas ni datos personales en el repositorio.
+
+## Mapa de comercios (TEST)
+
+La pantalla de ofertas incluye un mapa interactivo bajo demanda, con marcadores de comercios y sus packs. Solo se muestran coordenadas públicas guardadas por el comercio; la ubicación del cliente se usa localmente para ordenar y calcular distancias en línea recta. Los comercios sin coordenadas siguen en la lista. Las teselas de OpenStreetMap se solicitan únicamente al abrir el mapa, sin precarga ni caché independiente y con atribución visible; servicio comunitario sin garantía de disponibilidad. Revisar capacidad y política de uso antes de un lanzamiento masivo: https://operations.osmfoundation.org/policies/tiles/.
