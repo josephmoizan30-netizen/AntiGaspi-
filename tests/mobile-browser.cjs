@@ -12,7 +12,7 @@ before(async()=>{
   server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     const filename=p==='/'?'index.html':p.slice(1);
-    if(!/^(?:index\.html|payment-result\.html|offline\.html|manifest\.webmanifest|service-worker\.js|assets\/[a-z0-9-]+\.(?:css|js|webp|png))$/.test(filename)){res.writeHead(404).end();return;}
+    if(!/^(?:index\.html|ayuda\.html|payment-result\.html|offline\.html|manifest\.webmanifest|service-worker\.js|assets\/[a-z0-9-]+\.(?:css|js|webp|png))$/.test(filename)){res.writeHead(404).end();return;}
     const file=path.join(root,filename);if(!fs.existsSync(file)){res.writeHead(404).end();return;}
     res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':filename.endsWith('.webp')?'image/webp':filename.endsWith('.png')?'image/png':filename.endsWith('.webmanifest')?'application/manifest+json':'application/javascript');res.end(fs.readFileSync(file));
   });
@@ -227,4 +227,19 @@ test('mobile interrupted TEST payment refreshes the provider, then reads confirm
   await p.getByRole('heading',{name:'¡Pago exitoso!'}).waitFor();
   assert.equal((await state(p)).statusChecks,2);
   assert.deepEqual(webpay,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+});
+
+test('mobile public help opens from home, remains read-only and returns to app',async t=>{
+  const {page:p,unexpected,errors,webpay}=await mobile(t);
+  await p.getByRole('link',{name:'Ayuda y preguntas frecuentes',exact:true}).click();
+  await p.waitForURL('**/ayuda.html');
+  await p.getByRole('heading',{name:'¿Cómo podemos ayudarte?'}).waitFor();
+  assert.equal(await p.locator('.environment').textContent(),'Modo TEST');
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no help page overflow');
+  await p.getByText('¿Cómo se calculan las comisiones?',{exact:true}).click();
+  assert.equal(await p.getByText('En el piloto TEST, el registro simula',{exact:false}).isVisible(),true);
+  assert.equal(await p.locator('form,input,script').count(),0);
+  await p.getByRole('link',{name:'Volver a AntiGaspi',exact:true}).click();
+  await p.locator('#home').waitFor({state:'visible'});
+  assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.deepEqual(webpay,[]);
 });

@@ -60,7 +60,7 @@ test('timeout aborts even without AbortSignal.timeout and returns normal results
     }),10),/aborted/);
 });
 test('all HTML pages have CSP, no inline JS and no arbitrary external scripts',()=>{
-    for(const file of ['index.html','payment-result.html','index (1).html','webpay-test.html']){
+    for(const file of ['index.html','payment-result.html','index (1).html','webpay-test.html','ayuda.html']){
         const s=read(file);
         assert.match(s,/http-equiv="Content-Security-Policy"/);
         assert.match(s,/content="no-referrer"/);
@@ -89,4 +89,14 @@ test('payment creation sends only a verified order ID and uses a non-redirecting
     assert.match(s,/redirect:'error'/);
     assert.match(s,/validatePaymentResponse\(p,order\)/);
     assert.match(s,/assertCurrent\(context\.revision,context\.user\.id\);\s*const form/);
+});
+
+test('help is public, read-only, TEST-labelled and has no third-party requests or forms',()=>{
+    const s=read('ayuda.html');
+    assert.match(read('index.html'),/href="\.\/ayuda\.html"/);
+    assert.match(s,/Modo TEST/);
+    assert.match(s,/default-src 'none'/);
+    assert.match(s,/form-action 'none'/);
+    assert.doesNotMatch(s,/<script\b|<form\b|<input\b|\b(?:src|href)="https?:/i);
+    assert.match(s,/href="\.\/index\.html"/);
 });

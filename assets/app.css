@@ -177,3 +177,18 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--green)
 #mapSelection{border-top:1px solid var(--line);padding-top:10px}
 #mapSelection h3{margin:0;font-size:17px}
 .map-offer-link{font-size:14px;text-align:left}
+
+/* Public, read-only help for the TEST pilot */
+.help-link{color:var(--green);font-weight:750;text-underline-offset:3px;display:inline-block;padding:10px 4px;min-height:44px}
+.help-back{margin-bottom:10px;padding-left:0}
+.help-page>.test{padding:13px 15px;line-height:1.6}
+.help-jump{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.help-jump a{min-height:44px;display:flex;align-items:center;padding:8px 12px;background:#e5f3df;border:1px solid var(--line);border-radius:12px;color:var(--green);font-weight:750;text-decoration:none}
+.help-group{scroll-margin-top:12px}
+.help-group h2{margin-bottom:8px}
+.help-group details{border-top:1px solid var(--line)}
+.help-group summary{color:var(--green);font-weight:750;cursor:pointer;min-height:44px;padding:12px 0;overflow-wrap:anywhere}
+.help-group summary:focus-visible{outline:3px solid #ba8100;outline-offset:3px}
+.help-group details p,.help-group details ol{font-size:15px;color:var(--muted);margin:0 0 14px}
+.help-group ol{padding-left:23px}
+.help-group li+li{margin-top:6px}
