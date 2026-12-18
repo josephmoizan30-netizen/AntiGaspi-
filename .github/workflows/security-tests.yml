@@ -56,6 +56,15 @@ jobs:
           docker exec "$PG_CONTAINER" createdb -U postgres antigaspi_order_disposable_test
           docker exec "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 -d antigaspi_order_disposable_test -f /tmp/antigaspi/tests/private-order-functions.psql
 
+      - name: Verify Enterprise commission and permissions in disposable PostgreSQL 17
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp tests/enterprise-test-ledger.psql "$PG_CONTAINER":/tmp/antigaspi/tests/
+          docker cp supabase/migrations-drafts/enterprise-test-ledger.sql "$PG_CONTAINER":/tmp/antigaspi/supabase/migrations-drafts/
+          docker exec "$PG_CONTAINER" createdb -U postgres antigaspi_enterprise_disposable_test
+          docker exec "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 -d antigaspi_enterprise_disposable_test -f /tmp/antigaspi/tests/enterprise-test-ledger.psql
+
   mobile-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

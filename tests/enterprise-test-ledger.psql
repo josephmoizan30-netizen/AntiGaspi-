@@ -1,0 +1,94 @@
+\set ON_ERROR_STOP on
+-- Synthetic fixtures only; refuse any database other than the empty CI database.
+DO $$ BEGIN
+ IF current_database()<>'antigaspi_enterprise_disposable_test' OR to_regclass('public.payments') IS NOT NULL OR to_regnamespace('antigaspi_admin_private') IS NOT NULL THEN
+   RAISE EXCEPTION 'Disposable empty database required';
+ END IF;
+END $$;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END $$;
+CREATE SCHEMA auth;
+CREATE TABLE auth.users(id uuid PRIMARY KEY, email_confirmed_at timestamptz, is_anonymous boolean);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+GRANT USAGE ON SCHEMA auth TO authenticated;
+CREATE TABLE public.businesses(id uuid PRIMARY KEY,name text,city text,is_active boolean);
+CREATE TABLE public.offers(id uuid PRIMARY KEY,business_id uuid REFERENCES public.businesses);
+CREATE TABLE public.orders(id uuid PRIMARY KEY,offer_id uuid REFERENCES public.offers,total_amount integer,status text);
+CREATE TABLE public.payments(id uuid PRIMARY KEY,order_id uuid REFERENCES public.orders,amount integer,status text,provider text,buy_order text,created_at timestamptz);
+\ir ../supabase/migrations-drafts/enterprise-test-ledger.sql
+BEGIN;
+DO $test$
+DECLARE
+ a uuid:=gen_random_uuid(); x uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); z uuid:=gen_random_uuid();
+ b uuid:=gen_random_uuid(); f uuid:=gen_random_uuid();
+ o uuid:=gen_random_uuid(); o2 uuid:=gen_random_uuid(); o3 uuid:=gen_random_uuid();
+ p uuid:=gen_random_uuid(); p2 uuid:=gen_random_uuid(); p3 uuid:=gen_random_uuid(); oldp uuid:=gen_random_uuid(); bad uuid:=gen_random_uuid();
+ report jsonb; d date:=(clock_timestamp() at time zone 'America/Santiago')::date;
+BEGIN
+ INSERT INTO auth.users VALUES(a,now(),false),(x,now(),false),(u,null,false),(z,now(),true);
+ INSERT INTO antigaspi_admin_private.admins(user_id) VALUES(a),(u),(z);
+ INSERT INTO public.businesses VALUES(b,'Synthetic TEST shop','Santiago',true);
+ INSERT INTO public.offers VALUES(f,b);
+ INSERT INTO public.orders VALUES(o,f,3000,'paid'),(o2,f,1003,'paid'),(o3,f,5000,'paid');
+ INSERT INTO public.payments VALUES
+ (p,o,3000,'pending','webpay','AGTEST-0123456789abcdef012',clock_timestamp()),
+ (p2,o2,1003,'pending','webpay','AGTEST-1123456789abcdef012',clock_timestamp()),
+ (p3,o3,5000,'pending','webpay','NOT-A-TEST-REFERENCE',clock_timestamp()),
+ (oldp,o3,5000,'pending','webpay','AGTEST-2123456789abcdef012',clock_timestamp()-interval '1 day'),
+ (bad,o3,5001,'pending','webpay','AGTEST-3123456789abcdef012',clock_timestamp());
+ IF has_schema_privilege('anon','antigaspi_admin_private','USAGE') OR has_schema_privilege('authenticated','antigaspi_admin_private','USAGE')
+ OR has_table_privilege('authenticated','antigaspi_admin_private.ledger','SELECT,INSERT,UPDATE,DELETE')
+ OR has_function_privilege('anon','public.enterprise_admin_report(date,date,integer)','EXECUTE') THEN RAISE EXCEPTION 'Private data privileges exposed'; END IF;
+ UPDATE public.payments SET status='approved' WHERE id IN(p,p2,p3,oldp);
+ BEGIN
+  UPDATE public.payments SET status='approved' WHERE id=bad;
+  RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Mismatched sale accepted';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Importe inconsistente' THEN RAISE; END IF; END;
+ IF (SELECT count(*) FROM antigaspi_admin_private.ledger)<>2 OR
+ NOT EXISTS(SELECT FROM antigaspi_admin_private.ledger WHERE payment_id=p AND event='sale' AND gross=3000 AND commission=450 AND merchant=2550 AND mode='TEST') OR
+ NOT EXISTS(SELECT FROM antigaspi_admin_private.ledger WHERE payment_id=p2 AND event='sale' AND gross=1003 AND commission=150 AND merchant=853) THEN
+   RAISE EXCEPTION 'TEST-only commission or rounding failed';
+ END IF;
+ UPDATE public.payments SET status='approved' WHERE id=p;
+ IF (SELECT count(*) FROM antigaspi_admin_private.ledger WHERE payment_id=p)<>1 THEN RAISE EXCEPTION 'Duplicate sale'; END IF;
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',x::text,true);
+ IF public.enterprise_admin_access() IS DISTINCT FROM false THEN RAISE EXCEPTION 'Unauthorized account admitted'; END IF;
+ BEGIN PERFORM public.enterprise_admin_report(d,d,0); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Report exposed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.enterprise_admin_business(b,false); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Unauthorized merchant change'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',u::text,true);
+ IF public.enterprise_admin_access() IS DISTINCT FROM false THEN RAISE EXCEPTION 'Unconfirmed administrator admitted'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',z::text,true);
+ IF public.enterprise_admin_access() IS DISTINCT FROM false THEN RAISE EXCEPTION 'Anonymous administrator admitted'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);
+ IF public.enterprise_admin_access() IS DISTINCT FROM true THEN RAISE EXCEPTION 'Authorized administrator rejected'; END IF;
+ report:=public.enterprise_admin_report(d,d,0);
+ IF report->>'mode' IS DISTINCT FROM 'TEST' OR (report#>>'{totals,gross}')::int IS DISTINCT FROM 4003 OR
+ (report#>>'{totals,commission}')::int IS DISTINCT FROM 600 OR (report#>>'{totals,merchant}')::int IS DISTINCT FROM 3403 OR
+ jsonb_array_length(report->'settlements') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'Initial report incorrect'; END IF;
+ IF public.enterprise_admin_business(b,false) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Admin cannot deactivate merchant'; END IF;
+ PERFORM public.enterprise_admin_business(b,false);
+ PERFORM public.enterprise_admin_business(b,true);
+ RESET ROLE;
+ IF (SELECT count(*) FROM antigaspi_admin_private.business_audit WHERE business_id=b)<>2 THEN RAISE EXCEPTION 'Business audit failed'; END IF;
+ UPDATE public.orders SET status='collected' WHERE id=o;
+ SET LOCAL ROLE authenticated;
+ report:=public.enterprise_admin_report(d,d,0);
+ IF jsonb_array_length(report->'settlements') IS DISTINCT FROM 1 OR
+ (report#>>'{settlements,0,merchant}')::int IS DISTINCT FROM 2550 THEN RAISE EXCEPTION 'Pickup settlement simulation incorrect'; END IF;
+ RESET ROLE;
+ UPDATE public.payments SET status='refunded' WHERE id=p;
+ UPDATE public.payments SET status='refunded' WHERE id=p;
+ IF (SELECT count(*) FROM antigaspi_admin_private.ledger WHERE payment_id=p)<>2 OR
+ NOT EXISTS(SELECT FROM antigaspi_admin_private.ledger WHERE payment_id=p AND event='refund' AND gross=-3000 AND commission=-450 AND merchant=-2550) THEN RAISE EXCEPTION 'Refund reversal failed'; END IF;
+ SET LOCAL ROLE authenticated;
+ report:=public.enterprise_admin_report(d,d,0);
+ IF (report#>>'{totals,gross}')::int IS DISTINCT FROM 1003 OR (report#>>'{totals,commission}')::int IS DISTINCT FROM 150 OR
+ (report#>>'{totals,merchant}')::int IS DISTINCT FROM 853 OR jsonb_array_length(report->'settlements') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'Refund report incorrect'; END IF;
+ RESET ROLE;
+ RAISE NOTICE 'Enterprise TEST ledger, access, commission, audit and refund assertions passed';
+END $test$;
+ROLLBACK;
