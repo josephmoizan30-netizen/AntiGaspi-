@@ -42,14 +42,19 @@ test('Enterprise worker never caches or intercepts private requests and rejects 
  const offline=await response;assert.equal(offline.status,503);assert.equal(offline.headers.get('Cache-Control'),'no-store');assert.equal(requests.length,1);assert.equal(requests[0][1].cache,'no-store');
 });
 
-test('public identity is explicit and stable while Enterprise is the more specific worker scope',()=>{
+test('public identity is stable and both manifest scopes are disjoint',()=>{
  const base='https://example.invalid/AntiGaspi-/';
  const pub=JSON.parse(read('manifest.webmanifest'));
  const ent=JSON.parse(read('enterprise/manifest.webmanifest'));
  assert.equal(new URL(pub.id,new URL(base).origin).href,'https://example.invalid/');
  assert.equal(new URL(ent.id,new URL(base).origin).href,base+'enterprise/');
  assert.equal(new URL(ent.scope,base+'enterprise/manifest.webmanifest').href,base+'enterprise/');
- assert.equal(new URL(pub.scope,base+'manifest.webmanifest').href,base);
+ const publicScope=new URL(pub.scope,base+'manifest.webmanifest').href;
+ const enterpriseScope=new URL(ent.scope,base+'enterprise/manifest.webmanifest').href;
+ assert.equal(publicScope,base+'index.html');
+ assert.ok(!publicScope.startsWith(enterpriseScope)&&!enterpriseScope.startsWith(publicScope));
+ assert.ok(new URL(pub.start_url,base+'manifest.webmanifest').href.startsWith(publicScope));
+ assert.ok(!new URL('payment-result.html',base).href.startsWith(enterpriseScope));
 });
 test('standalone alone does not hide installation help and the correct worker is registered',async()=>{
  const nodes=Object.fromEntries(['enterpriseInstall','enterpriseInstallButton','enterpriseInstallStatus','enterpriseInstallHelp','enterpriseInstallUrl','enterpriseCopyLink'].map(id=>[id,{hidden:false,addEventListener(n,f){this[n]=f;}}]));

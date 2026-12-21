@@ -28,6 +28,25 @@
     });
     sync();
     if('serviceWorker' in navigator&&window.isSecureContext){
-        window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./'}).catch(()=>{}));
+        window.addEventListener('load',async()=>{
+            const root=new URL('./',window.location.href);
+            const scope=new URL('index.html',root).href;
+            if(new URL(window.location.href).pathname!==new URL(scope).pathname)return;
+            const script=new URL('service-worker.js',root).href;
+            try{
+                const reg=await navigator.serviceWorker.register(script,{scope,updateViaCache:'none'});
+                // Retire only the previous public registration, not Enterprise.
+                const retireLegacy=async()=>{
+                    if(reg.active?.state!=='activated')return;
+                    const old=await navigator.serviceWorker.getRegistration(root.href);
+                    if(!old||old.scope!==root.href)return;
+                    const worker=old.active||old.waiting||old.installing;
+                    if(worker?.scriptURL===script)await old.unregister();
+                };
+                const candidate=reg.installing||reg.waiting;
+                if(candidate)candidate.addEventListener('statechange',()=>retireLegacy().catch(()=>{}));
+                await retireLegacy();
+            }catch{/* Installation may still be offered natively by the browser. */}
+        });
     }
 })();

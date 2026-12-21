@@ -50,7 +50,7 @@ async function mobile(t,width=360){
     if(u.origin==='https://tile.openstreetmap.org')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});
     unexpected.push(r.url());return route.abort();
   });
-  await page.goto(origin+'/');await page.locator('#home').waitFor();
+  await page.goto(origin+'/index.html');await page.locator('#home').waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile horizontal overflow');
   assert.equal(await page.locator('.hero-photos img').count(),2);
   assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('img')).every(i=>i.complete&&i.naturalWidth>0)),true,'brand and illustration assets load');
@@ -155,6 +155,7 @@ test('mobile install experience exposes branded manifest, installation help and 
   await p.locator('#installPanel summary').click();await contains(p,'#installPanel','Android:');await contains(p,'#installPanel','iPhone:');
   const manifest=await p.locator('link[rel=manifest]').getAttribute('href');assert.equal(manifest,'./manifest.webmanifest');
   await p.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  assert.equal(await p.evaluate(async()=> (await navigator.serviceWorker.getRegistration()).scope),origin+'/index.html');
   await p.waitForFunction(()=>navigator.serviceWorker.controller!==null);
   const cached=await p.evaluate(async()=>{const cache=await caches.open('antigaspi-offline-v1');return (await cache.keys()).map(r=>new URL(r.url).pathname).sort();});
   assert.deepEqual(cached,['/assets/offline.css','/offline.html']);
@@ -312,5 +313,14 @@ test('independent enterprise PWA restricts analytics to authorized account and p
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await p.getByRole('button',{name:'Salir',exact:true}).click();
  await p.locator('#login').waitFor();assert.equal(await p.locator('#analyticsContent').isVisible(),false);assert.equal(await p.locator('#analyticsMetrics').textContent(),'');
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+
+test('old public entry redirects to scoped entry preserving query and fragment',async t=>{
+ const {page:p,errors,unexpected}=await mobile(t);
+ await p.goto(origin+'/?source=legacy#test',{waitUntil:'commit'});
+ await p.waitForURL(origin+'/index.html?source=legacy#test');
+ await p.locator('#home').waitFor();
+ assert.equal(new URL(p.url()).pathname,'/index.html');
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
