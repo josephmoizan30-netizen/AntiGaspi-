@@ -301,7 +301,7 @@ test('installation confirmation is voluntary, authenticated, and removable',asyn
 test('independent enterprise PWA restricts analytics to authorized account and preserves financial report',async t=>{
  const {page:p,unexpected,errors}=await mobile(t);
  await p.goto(origin+'/enterprise/');await p.locator('#login').waitFor();
- assert.equal(await p.locator('link[rel=manifest]').getAttribute('href'),'./manifest.webmanifest');
+ assert.equal(await p.locator('link[rel=manifest]').getAttribute('href'),'./manifest.webmanifest?v=pwa-2');
  const sign=async email=>{await p.locator('#email').fill(email);await p.locator('#password').fill('TestPassword123!');await p.getByRole('button',{name:'Entrar al panel'}).click();};
  await sign('cliente@example.invalid');await contains(p,'#status','no tiene acceso');
  assert.equal(await p.locator('#analyticsContent').isVisible(),false);

@@ -22,7 +22,7 @@ test('Enterprise has a distinct manifest identity, independent scope and valid A
  }
  const html=read('enterprise/index.html');
  assert.match(html,/manifest-src 'self'/);assert.match(html,/worker-src 'self'/);
- assert.match(html,/rel="manifest" href="\.\/manifest\.webmanifest"/);
+ assert.match(html,/rel="manifest" href="\.\/manifest\.webmanifest\?v=pwa-2"/);
  assert.match(html,/enterprise-install\.js\?v=pwa-2/);
 });
 test('Enterprise worker never caches or intercepts private requests and rejects offline navigation',async()=>{
