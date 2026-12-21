@@ -81,10 +81,11 @@ async function identity(role){
         throw new UserError('Acceso no autorizado.');
     return {user,profile,revision};
 }
-function bindForm(id,action){el(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;try{await action();}catch(err){fail(err);}finally{b.disabled=b.id==='publishButton'&&el('offerBusiness').options.length===0;}});}
+function bindForm(id,action){el(id).addEventListener('submit',async e=>{e.preventDefault();const b=id==='offerForm'?el('publishButton'):e.target.querySelector('button');if(b.disabled)return;b.disabled=true;try{await action();}catch(err){fail(err);}finally{b.disabled=b.id==='publishButton'&&el('offerBusiness').options.length===0;}});}
 async function account(mode='push'){const routeRevision=navigationRevision;try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);if(routeRevision!==navigationRevision)return;const m=profile.role==='merchant';show(m?'merchant':'dashboard',mode);const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');}catch(e){fail(e);}}
 function clearPrivate(){
     clearNotifications();
+    if(publishPhoto)publishPhoto.reset();
     ['profile','merchantProfile','businessList','myOfferList','receivedList','ordersList','orderDetails','offerBusiness'].forEach(id=>el(id).textContent='');
     ['signupForm','loginForm','businessForm','offerForm'].forEach(id=>el(id).reset());
     el('publishButton').disabled=true;
@@ -98,9 +99,94 @@ async function ownBusinesses(){
     return rows;
 }
 async function loadBusinesses(mode='push'){show('businesses',mode);const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');addBusinessLocation(c,b,revision);});}catch(e){list.textContent='';fail(e);}}
-async function openOfferForm(mode='push'){show('publish',mode);const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
-async function merchantOffers(mode='push'){show('myOffers',mode);const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
+async function openOfferForm(mode='push'){show('publish',mode);if(!publishPhoto)publishPhoto=makePhotoPicker(el('offerPhotoPicker'));const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
+async function merchantOffers(mode='push'){show('myOffers',mode);const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,is_active,pickup_end,image_url').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);addOfferPhoto(c,o);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);editOfferPhoto(c,o,revision);text(c,'p','Stock disponible: '+o.quantity);text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
 async function merchantOrders(sales,mode='push'){show('receivedOrders',mode,sales?'sales':'received');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.in('status',['paid','collected']);const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos pagados o retirados');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title,sales?null:{revision,user:{id:authUserId},profile:{role:'merchant'}}));}catch(e){list.textContent='';fail(e);}}
+
+/* Product photographs: browser compression and private TEST Storage. */
+const PHOTO_BUCKET='offer-photos-test', PHOTO_MAX=262144;
+let publishPhoto=null;
+function photoPath(id){if(!uuid(id))throw new UserError('Oferta inválida.');return id+'/photo.jpg';}
+async function compressOfferPhoto(file){
+    if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12*1024*1024)throw new UserError('Elige una imagen JPG, PNG o WebP de hasta 12 MB.');
+    const source=URL.createObjectURL(file),img=new Image();
+    try{
+        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new UserError('No se pudo abrir la foto.'));img.src=source;});
+        if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>60000000)throw new UserError('Imagen demasiado grande.');
+        const canvas=document.createElement('canvas'),scale=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight));
+        canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+        const ctx=canvas.getContext('2d');if(!ctx)throw new UserError('No se pudo comprimir la foto.');
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        for(const quality of [.82,.68,.52,.38,.25]){
+            const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+            if(blob&&blob.type==='image/jpeg'&&blob.size<=PHOTO_MAX)return blob;
+        }
+        throw new UserError('No se pudo reducir la foto a 256 KB. Elige otra imagen.');
+    }finally{URL.revokeObjectURL(source);}
+}
+function makePhotoPicker(parent){
+    const panel=document.createElement('div');panel.className='photo-picker';parent.appendChild(panel);
+    text(panel,'p','Foto del producto (opcional)','photo-label');
+    const preview=document.createElement('img');preview.className='offer-photo';preview.alt='Vista previa de la foto';preview.hidden=true;panel.appendChild(preview);
+    const status=text(panel,'p','JPG, PNG o WebP · hasta 12 MB.','photo-status');status.setAttribute('role','status');
+    const picker={blob:null,busy:false,locked:false,version:0,url:null};
+    const fields=[];
+    const reset=()=>{picker.version++;picker.blob=null;picker.busy=false;if(picker.url)URL.revokeObjectURL(picker.url);picker.url=null;preview.hidden=true;preview.removeAttribute('src');fields.forEach(i=>i.value='');status.textContent='JPG, PNG o WebP · hasta 12 MB.';};
+    picker.reset=reset;
+    for(const [label,camera] of [['Tomar foto',true],['Elegir de galería',false]]){
+        const field=document.createElement('label');field.className='photo-choice';field.textContent=label;
+        const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';if(camera)input.setAttribute('capture','environment');input.setAttribute('aria-label',label);field.appendChild(input);panel.appendChild(field);fields.push(input);
+        input.onchange=async()=>{const file=input.files?.[0];if(!file||picker.locked)return;const version=++picker.version;picker.busy=true;status.textContent='Comprimiendo foto…';
+            try{const blob=await compressOfferPhoto(file);if(version!==picker.version)return;if(picker.url)URL.revokeObjectURL(picker.url);picker.blob=blob;picker.url=URL.createObjectURL(blob);preview.src=picker.url;preview.hidden=false;status.textContent='Foto lista · '+Math.ceil(blob.size/1024)+' KB';}
+            catch(e){if(version===picker.version)status.textContent=errorMessage(e);}
+            finally{if(version===picker.version)picker.busy=false;input.value='';}
+        };
+    }
+    const clear=text(panel,'button','Quitar selección','secondary');clear.type='button';clear.onclick=()=>{if(!picker.locked)reset();};
+    picker.lock=value=>{picker.locked=value;fields.forEach(i=>i.disabled=value);clear.disabled=value;};
+    text(panel,'p','Foto referencial. El contenido del pack puede variar. No incluyas documentos ni datos personales.','photo-status');
+    return picker;
+}
+function addOfferPhoto(parent,o){
+    if(!uuid(o.id)||o.image_url!==photoPath(o.id))return;
+    const image=document.createElement('img');image.className='offer-photo';image.alt='Foto de '+o.title;image.loading='lazy';image.hidden=true;image.referrerPolicy='no-referrer';parent.appendChild(image);
+    image.onerror=()=>{image.hidden=true;};
+    const revision=authRevision;
+    db.storage.from(PHOTO_BUCKET).createSignedUrl(o.image_url,300).then(({data,error})=>{
+        if(error||revision!==authRevision||!image.isConnected||!data?.signedUrl)return;
+        const url=new URL(data.signedUrl);if(url.origin!==URL_DB||url.pathname!=='/storage/v1/object/sign/'+PHOTO_BUCKET+'/'+o.image_url)return;
+        image.src=url.href;image.hidden=false;
+    }).catch(()=>{});
+}
+async function saveOfferPhoto(o,blob,context){
+    assertCurrent(context.revision,context.user.id);
+    const path=photoPath(o.id);
+    if(blob){
+        if(blob.type!=='image/jpeg'||blob.size>PHOTO_MAX)throw new UserError('Foto inválida.');
+        result(await db.storage.from(PHOTO_BUCKET).upload(path,blob,{contentType:'image/jpeg',upsert:true,cacheControl:'0'}));
+    }
+    assertCurrent(context.revision,context.user.id);
+    result(await db.from('offers').update({image_url:blob?path:null}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());
+    assertCurrent(context.revision,context.user.id);
+    if(!blob)result(await db.storage.from(PHOTO_BUCKET).remove([path]));
+}
+function editOfferPhoto(parent,o,revision){
+    const details=document.createElement('details');details.className='photo-edit';parent.appendChild(details);text(details,'summary','Editar foto del producto');
+    const picker=makePhotoPicker(details);
+    const save=text(details,'button','Guardar foto');save.type='button';
+    const remove=text(details,'button','Eliminar foto','secondary');remove.type='button';remove.hidden=!o.image_url;
+    const run=async deleting=>{
+        if(picker.busy||picker.locked)return;
+        if(!deleting&&!picker.blob){message('Primero elige una foto.');return;}
+        if(deleting&&!confirm('¿Eliminar la foto de esta oferta?'))return;
+        picker.lock(true);save.disabled=remove.disabled=true;
+        try{const owner=await identity('merchant');assertCurrent(revision,owner.user.id);await saveOfferPhoto(o,deleting?null:picker.blob,owner);picker.reset();await merchantOffers();message(deleting?'Foto eliminada.':'Foto guardada.');}
+        catch(e){fail(e);}
+        finally{picker.lock(false);save.disabled=remove.disabled=false;}
+    };
+    save.onclick=()=>run(false);remove.onclick=()=>run(true);
+}
+
 const cancellingOrders=new Set(),payingOrders=new Set();
 async function ownedPendingOrder(id, context){
     if(!uuid(id)) throw new UserError('Pedido no válido.');
@@ -316,7 +402,7 @@ function addBusinessLocation(c,b,revision){
 async function loadOffers(mode='push'){
     show('offers',mode);if(mode==='replace')el('cityFilter').value=cityDraft;const list=el('offerList');const revision=++offerLoadRevision;offersReady=false;AntiGaspiMap.clear();el('mapToggle').disabled=true;list.textContent='Cargando ofertas...';
     try{
-        const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,created_at,businesses!inner(id,is_active,name,address,city,latitude,longitude)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));
+        const rows=result(await db.from('offers').select('id,title,description,original_price,sale_price,quantity,pickup_start,pickup_end,created_at,image_url,businesses!inner(id,is_active,name,address,city,latitude,longitude)').eq('businesses.is_active',true).eq('is_active',true).gt('quantity',0).gt('pickup_end',new Date().toISOString()));
         if(revision!==offerLoadRevision||el('offers').hidden)return;
         offerRows=rows;offersReady=true;renderOfferResults();
     }catch(e){if(revision===offerLoadRevision){list.textContent='';fail(e);}}
@@ -328,7 +414,7 @@ function renderOfferResults(){
     el('mapToggle').disabled=false;AntiGaspiMap.update(ranked);
     const news=AntiGaspiNotifications.nearbyNew(ranked);const notice=el('nearbyNotice');notice.hidden=!nearbyPosition||news.length===0;notice.textContent=notice.hidden?'':news.length===1?'¡Hay una oferta nueva a 5 km o menos de ti!':'¡Hay '+news.length+' ofertas nuevas a 5 km o menos de ti!';
     if(!ranked.length)text(list,'p','No hay ofertas disponibles para esta búsqueda.');
-    ranked.forEach(({o,km})=>{const c=card(list);c.id='offer-'+o.id;c.tabIndex=-1;text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+o.quantity);text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
+    ranked.forEach(({o,km})=>{const c=card(list);c.id='offer-'+o.id;c.tabIndex=-1;addOfferPhoto(c,o);text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+o.quantity);text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isInteger(n)&&n>=1&&n<=o.quantity;b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
 }
 
 let reservationBusy=false;
@@ -458,7 +544,7 @@ function init(){
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname,data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});
-bindForm('offerForm',async()=>{const revision=authRevision,rows=await ownBusinesses(),business=rows.find(b=>b.id===val('offerBusiness')&&b.is_active);assertCurrent(revision);if(!business)throw new UserError('Comercio no autorizado.');const original=Number(val('originalPrice')),sale=Number(val('salePrice')),quantity=Number(val('offerQuantity')),start=new Date(val('pickupStart')),end=new Date(val('pickupEnd'));if(![original,sale,quantity].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647)||sale>=original)throw new UserError('Revisa los precios y la cantidad.');if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end<=new Date())throw new UserError('Horario de retiro inválido.');result(await db.from('offers').insert({business_id:business.id,title:val('offerTitle'),description:val('offerDescription'),original_price:original,sale_price:sale,quantity,pickup_start:start.toISOString(),pickup_end:end.toISOString(),is_active:true}));assertCurrent(revision);el('offerForm').reset();updateDiscountPreview();await merchantOffers();message('Oferta publicada correctamente.');});
+bindForm('offerForm',async()=>{const revision=authRevision,rows=await ownBusinesses(),business=rows.find(b=>b.id===val('offerBusiness')&&b.is_active);assertCurrent(revision);if(!business)throw new UserError('Comercio no autorizado.');const original=Number(val('originalPrice')),sale=Number(val('salePrice')),quantity=Number(val('offerQuantity')),start=new Date(val('pickupStart')),end=new Date(val('pickupEnd'));if(![original,sale,quantity].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647)||sale>=original)throw new UserError('Revisa los precios y la cantidad.');if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end<=new Date())throw new UserError('Horario de retiro inválido.');if(publishPhoto?.busy)throw new UserError('Espera hasta que la foto esté lista.');const blob=publishPhoto?.blob;publishPhoto?.lock(true);let photoFailed=false;try{const payload={business_id:business.id,title:val('offerTitle'),description:val('offerDescription'),original_price:original,sale_price:sale,quantity,pickup_start:start.toISOString(),pickup_end:end.toISOString(),is_active:true};const q=db.from('offers').insert(payload);const created=result(await (blob?q.select('id,business_id').single():q));assertCurrent(revision);if(blob){try{await saveOfferPhoto(created,blob,{revision,user:{id:authUserId}});}catch(e){photoFailed=true;}}assertCurrent(revision);publishPhoto?.reset();el('offerForm').reset();updateDiscountPreview();await merchantOffers();message(photoFailed?'Oferta publicada sin foto. Puedes añadirla desde Mis ofertas.':'Oferta publicada correctamente.');}finally{publishPhoto?.lock(false);}});
 db.auth.onAuthStateChange((event,session)=>{
         const next=session?.user?.id??null;
         const previous=authUserId;

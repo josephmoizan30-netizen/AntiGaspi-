@@ -1,0 +1,6 @@
+# Fotos de ofertas — TEST
+- Bucket privado offer-photos-test; JPEG máximo 256 KiB, nombre fijo `<offer-id>/photo.jpg`, una foto por oferta. Las fotos se comprimen en el dispositivo (lado mayor hasta 1000 px), se vuelven a codificar sin conservar metadatos del original. No introducir datos personales.
+- Cada subida exige comercio aprobado y propiedad de la oferta; el catálogo solo puede firmar fotos de ofertas disponibles, activas y referenciadas. URLs firmadas de cinco minutos; pueden seguir funcionando hasta vencer. El propietario puede borrar la foto aun si se desactiva el comercio.
+- La migración `supabase/migrations-drafts/offer-photos-test.sql` ya se aplicó al proyecto TEST; no repetir. Las ofertas existentes conservan sus datos. Sin código privilegiado en el cliente, sin cambios a Webpay ni pagos.
+- Si falla la subida al publicar, la oferta se conserva y el comerciante puede agregar la foto desde Mis ofertas. Si falla el borrado físico, la referencia se quita y el objeto queda privado; se puede reemplazar con una nueva foto en el mismo nombre fijo.
+- Validación: pruebas móviles simuladas incluyen captura/galería, reemplazo, eliminación y vista catálogo. Se requiere un ensayo de cámara/subida real en Android antes del piloto. Los límites y cuotas de almacenamiento y egreso deben revisarse antes de producción.

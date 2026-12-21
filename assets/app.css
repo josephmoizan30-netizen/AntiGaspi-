@@ -192,3 +192,6 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--green)
 .help-group details p,.help-group details ol{font-size:15px;color:var(--muted);margin:0 0 14px}
 .help-group ol{padding-left:23px}
 .help-group li+li{margin-top:6px}
+
+/* Offer photographs, mobile-first */
+.offer-photo{width:100%;max-height:240px;aspect-ratio:16/10;object-fit:cover;border-radius:14px;display:block;margin:0 0 12px;background:#eef5e9}.offer-photo[hidden]{display:none}.photo-picker{border:1px solid var(--line);background:#f3f8ef;padding:12px;border-radius:14px;margin:12px 0}.photo-label{font-weight:750;color:var(--green)}.photo-status{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.photo-choice{display:block;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:white;padding:10px;margin:8px 0}.photo-choice input{display:block;width:100%;font-size:13px;padding:6px 0;min-width:0}.photo-edit{margin:12px 0}.photo-edit summary{color:var(--green);font-weight:750;cursor:pointer;padding:12px 0}.photo-edit button{margin-bottom:6px}

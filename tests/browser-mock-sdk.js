@@ -23,7 +23,7 @@
           if(state.user?.id!==ids.merchant || !['businesses','offers'].includes(table))return error();
           if(table==='businesses'&&(payload.owner_id!==ids.merchant||payload.is_active!==false))return error();
           if(table==='offers'&&!state.businesses.some(b=>b.id===payload.business_id&&b.owner_id===ids.merchant&&b.is_active))return error();
-          const id=crypto.randomUUID();lookup(table).push({id,...payload});return result(null);
+          const id=crypto.randomUUID();const row={id,...payload};lookup(table).push(row);return result(single?row:null);
         }
         if(op==='update'){
           if(!['offers','businesses'].includes(table)||state.user?.id!==ids.merchant)return error();
@@ -43,7 +43,7 @@
     async signInWithPassword({email}){const p=profiles.find(x=>x.email===email);return p?signIn(p):error();},
     async signUp({email,options}){state.accounts.push({email,role:options.data.role,full_name:options.data.full_name});return result({session:null});},
     async signOut(){state.user=null;listener?.('SIGNED_OUT',null);return result(null);}
-  },from:query,async rpc(name,args){
+  },storage:{from(bucket){const files=state.photos||(state.photos={});return {async upload(path,blob){if(bucket!=='offer-photos-test'||state.user?.id!==ids.merchant||blob.type!=='image/jpeg'||blob.size>262144)return error();files[path]=blob.size;return result({path});},async remove(paths){if(state.user?.id!==ids.merchant)return error();paths.forEach(path=>delete files[path]);return result([]);},async createSignedUrl(path){return files[path]?result({signedUrl:'https://umubnryqnnsdifmhyjxu.supabase.co/storage/v1/object/sign/offer-photos-test/'+path+'?token=mock'}):error();}};}},from:query,async rpc(name,args){
     state.calls.push({rpc:name,args});if(state.user?.id!==ids.customer)return error();
     if(name==='reserve_offer'){
       const o=state.offers.find(x=>x.id===args.p_offer_id),n=args.p_quantity;

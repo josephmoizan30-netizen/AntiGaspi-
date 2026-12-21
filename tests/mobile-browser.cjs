@@ -46,6 +46,7 @@ async function mobile(t,width=360){
     if(u.origin==='https://webpay3gint.transbank.cl'&&u.pathname==='/webpayserver/initTransaction'){
       webpay.push({method:r.method(),body:r.postData()});return route.fulfill({contentType:'text/html',body:'<h1>Webpay TEST simulado</h1>'});
     }
+    if(u.origin==='https://umubnryqnnsdifmhyjxu.supabase.co'&&u.pathname.startsWith('/storage/v1/object/sign/offer-photos-test/'))return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});
     if(u.origin==='https://tile.openstreetmap.org')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});
     unexpected.push(r.url());return route.abort();
   });
@@ -242,4 +243,19 @@ test('mobile public help opens from home, remains read-only and returns to app',
   await p.getByRole('link',{name:'Volver a AntiGaspi',exact:true}).click();
   await p.locator('#home').waitFor({state:'visible'});
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.deepEqual(webpay,[]);
+});
+
+test('mobile merchant adds, replaces and removes an offer photo without touching payments',async t=>{
+ const {page:p,unexpected,errors}=await mobile(t);await login(p,'comerciante@example.invalid');await click(p,'merchant','📦 Mis ofertas');await contains(p,'#myOfferList','Pack ficticio');const card=p.locator('#myOfferList .card').first();await card.locator('summary').click();const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64');
+ const choose=async()=>{await card.getByLabel('Elegir de galería').setInputFiles({name:'foto.png',mimeType:'image/png',buffer:png});await contains(p,'#myOfferList .photo-status','Foto lista');await card.getByRole('button',{name:'Guardar foto'}).click();await p.waitForFunction(()=>document.querySelector('#myOfferList details')&&!document.querySelector('#myOfferList details').open);await card.locator('img.offer-photo').first().waitFor({state:'visible'});};
+ await choose();let s=await state(p);const path=s.offers[0].image_url;assert.ok(path.endsWith('/photo.jpg'));assert.ok(s.photos[path]>0&&s.photos[path]<=262144);await card.locator('summary').click();await choose();assert.equal(Object.keys((await state(p)).photos).length,1);
+ await card.locator('summary').click();await card.getByRole('button',{name:'Eliminar foto'}).click();await p.waitForFunction(()=>window.__antigaspiFixture.state.offers[0].image_url===null&&Object.keys(window.__antigaspiFixture.state.photos).length===0);s=await state(p);assert.equal(Object.keys(s.photos).length,0);assert.equal(s.payments.length,0);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+
+test('mobile camera photo is compressed on publish and shown in customer catalog',async t=>{
+ const {page:p,unexpected,errors}=await mobile(t);await login(p,'comerciante@example.invalid');await click(p,'merchant','➕ Publicar oferta');await p.locator('#offerBusiness option').first().waitFor({state:'attached'});
+ await p.locator('#offerTitle').fill('Pack con foto TEST');await p.locator('#offerDescription').fill('Foto ficticia');await p.locator('#originalPrice').fill('9000');await p.locator('#salePrice').fill('3000');await p.locator('#offerQuantity').fill('5');
+ const times=await p.evaluate(()=>{const fmt=d=>{const pad=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());};return [fmt(new Date(Date.now()+3600000)),fmt(new Date(Date.now()+7200000))];});await p.locator('#pickupStart').fill(times[0]);await p.locator('#pickupEnd').fill(times[1]);
+ const camera=p.locator('#offerPhotoPicker').getByLabel('Tomar foto');assert.equal(await camera.getAttribute('capture'),'environment');await camera.setInputFiles({name:'camera.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});await contains(p,'#offerPhotoPicker .photo-status','Foto lista');await click(p,'publish','Publicar oferta');await contains(p,'#myOfferList','Pack con foto TEST');
+ const o=(await state(p)).offers.find(x=>x.title==='Pack con foto TEST');assert.equal(o.image_url,o.id+'/photo.jpg');assert.ok((await state(p)).photos[o.image_url]>0);await click(p,'myOffers','← Volver a mi cuenta');await click(p,'merchant','Cerrar sesión');await p.locator('#home').waitFor();await click(p,'home','Explorar ofertas');await p.locator('#offer-'+o.id+' img.offer-photo').waitFor({state:'visible'});assert.equal((await state(p)).payments.length,0);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
 });
