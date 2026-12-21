@@ -1,4 +1,7 @@
 'use strict';
+let installObserved=false;
+window.addEventListener('appinstalled',()=>{installObserved=true;});
+
 const {dbUrl: URL_DB, publicKey: PUBLIC_KEY, uuid, validAmount, UserError,
     errorMessage, validatePaymentResponse, withTimeout, validatePayments} = AntiGaspiSecurity;
 const el=id=>document.getElementById(id),val=id=>el(id).value.trim();
@@ -83,7 +86,7 @@ async function identity(role){
     return {user,profile,revision};
 }
 function bindForm(id,action){el(id).addEventListener('submit',async e=>{e.preventDefault();const b=id==='offerForm'?el('publishButton'):e.target.querySelector('button');if(b.disabled)return;b.disabled=true;try{await action();}catch(err){fail(err);}finally{b.disabled=b.id==='publishButton'&&el('offerBusiness').options.length===0;}});}
-async function account(mode='push'){const routeRevision=navigationRevision;try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);if(routeRevision!==navigationRevision)return;const m=profile.role==='merchant';show(m?'merchant':'dashboard',mode);const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');}catch(e){fail(e);}}
+async function account(mode='push'){const routeRevision=navigationRevision;try{const {user,profile,revision}=await identity();assertCurrent(revision,user.id);if(routeRevision!==navigationRevision)return;const m=profile.role==='merchant';show(m?'merchant':'dashboard',mode);const p=el(m?'merchantProfile':'profile');p.textContent='';text(p,'h3','Hola, '+(profile.full_name||''));text(p,'p',user.email);text(p,'p',m?'Cuenta comerciante':'Cuenta cliente');addInstallConfirmation(p,{revision,user});}catch(e){fail(e);}}
 function clearPrivate(){
     closePhotoViewer(true);
     clearNotifications();
@@ -646,3 +649,22 @@ db.auth.onAuthStateChange((event,session)=>{
 }
 try{init();}catch(e){message('No se pudo iniciar AntiGaspi. Actualiza la página.');}
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+
+/* TEST analytics: opt-in account-level confirmation only; no device identifier. */
+function addInstallConfirmation(parent,context){
+ const area=document.createElement('div');area.className='install-confirmation';parent.appendChild(area);
+ text(area,'h3','Estadísticas de instalación (opcional)');
+ text(area,'p','Puedes confirmar voluntariamente la instalación para contar tu cuenta una sola vez en estadísticas agregadas. No se registra tu dispositivo ni ubicación.');
+ const status=text(area,'p','','photo-status');status.setAttribute('role','status');
+ const installed=installObserved||window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ const accept=text(area,'button','Confirmar instalación','secondary');accept.type='button';accept.hidden=!installed;
+ const remove=text(area,'button','Retirar confirmación','secondary');remove.type='button';
+ if(!installed)status.textContent='Abre AntiGaspi desde tu pantalla de inicio para confirmar la instalación.';
+ async function change(value){
+  accept.disabled=true;remove.disabled=true;
+  try{assertCurrent(context.revision,context.user.id);const r=await db.rpc('antigaspi_install_confirmation',{p_confirm:value});assertCurrent(context.revision,context.user.id);if(r.error||r.data!==value)throw Error();if(status.isConnected)status.textContent=value?'Instalación confirmada. ¡Gracias!':'Confirmación retirada.';}
+  catch{if(status.isConnected)status.textContent='No se pudo actualizar la confirmación.';}
+  finally{accept.disabled=false;remove.disabled=false;}
+ }
+ accept.addEventListener('click',()=>change(true));remove.addEventListener('click',()=>change(false));
+}

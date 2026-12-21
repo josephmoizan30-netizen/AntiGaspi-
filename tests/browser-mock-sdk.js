@@ -44,7 +44,12 @@
     async signUp({email,options}){state.accounts.push({email,role:options.data.role,full_name:options.data.full_name});return result({session:null});},
     async signOut(){state.user=null;listener?.('SIGNED_OUT',null);return result(null);}
   },storage:{from(bucket){const files=state.photos||(state.photos={});return {async upload(path,blob){if(bucket!=='offer-photos-test'||state.user?.id!==ids.merchant||blob.type!=='image/jpeg'||blob.size>262144)return error();files[path]=blob.size;return result({path});},async remove(paths){if(state.user?.id!==ids.merchant)return error();paths.forEach(path=>delete files[path]);return result([]);},async createSignedUrl(path){return files[path]?result({signedUrl:'https://umubnryqnnsdifmhyjxu.supabase.co/storage/v1/object/sign/offer-photos-test/'+path+'?token=mock'}):error();}};}},from:query,async rpc(name,args){
-    state.calls.push({rpc:name,args});if(state.user?.id!==ids.customer)return error();
+    state.calls.push({rpc:name,args});
+    if(name==='antigaspi_install_confirmation'&&state.user&&typeof args?.p_confirm==='boolean'){state.installConfirmed=args.p_confirm;return result(args.p_confirm);}
+    if(name==='enterprise_admin_access')return result(state.user?.id===ids.merchant);
+    if(name==='enterprise_admin_report'&&state.user?.id===ids.merchant)return result({mode:'TEST',started_at:new Date().toISOString(),totals:{gross:9000,commission:1350,merchant:7650,sales:1,refunds:0},entries:[],count:0,businesses:[],settlements:[]});
+    if(name==='enterprise_admin_analytics'&&state.user?.id===ids.merchant)return result({mode:'TEST',accounts:{total:2,customers:1,merchants:1},registrations:{total:2,customers:1,merchants:1},installations:{total:1,customers:1,merchants:0,period:1},active_customers:1,businesses:{active:1,inactive:0},daily:[{day:'2026-12-21',customers:1,merchants:1}],cities:[{city:'Santiago',sales:1,gross:9000}]});
+    if(state.user?.id!==ids.customer)return error();
     if(name==='reserve_offer'){
       const o=state.offers.find(x=>x.id===args.p_offer_id),n=args.p_quantity;
       if(!o||!o.is_active||!Number.isInteger(n)||n<1||n>o.quantity)return error();

@@ -11,8 +11,8 @@ let server,browser,origin;
 before(async()=>{
   server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
-    const filename=p==='/'?'index.html':p.slice(1);
-    if(!/^(?:index\.html|ayuda\.html|payment-result\.html|offline\.html|manifest\.webmanifest|service-worker\.js|assets\/[a-z0-9-]+\.(?:css|js|webp|png))$/.test(filename)){res.writeHead(404).end();return;}
+    const filename=p==='/'?'index.html':p==='/enterprise/'?'enterprise/index.html':p.slice(1);
+    if(!/^(?:index\.html|admin\.html|enterprise\/(?:index\.html|manifest\.webmanifest|service-worker\.js|icon-[0-9]+\.png)|ayuda\.html|payment-result\.html|offline\.html|manifest\.webmanifest|service-worker\.js|assets\/[a-z0-9-]+\.(?:css|js|webp|png))$/.test(filename)){res.writeHead(404).end();return;}
     const file=path.join(root,filename);if(!fs.existsSync(file)){res.writeHead(404).end();return;}
     res.setHeader('Content-Type',filename.endsWith('.html')?'text/html; charset=utf-8':filename.endsWith('.css')?'text/css':filename.endsWith('.webp')?'image/webp':filename.endsWith('.png')?'image/png':filename.endsWith('.webmanifest')?'application/manifest+json':'application/javascript');res.end(fs.readFileSync(file));
   });
@@ -284,4 +284,33 @@ test('mobile camera photo is compressed on publish and shown in customer catalog
  const times=await p.evaluate(()=>{const fmt=d=>{const pad=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());};return [fmt(new Date(Date.now()+3600000)),fmt(new Date(Date.now()+7200000))];});await p.locator('#pickupStart').fill(times[0]);await p.locator('#pickupEnd').fill(times[1]);
  const camera=p.locator('#offerPhotoPicker').getByLabel('Tomar foto');assert.equal(await camera.getAttribute('capture'),'environment');await camera.setInputFiles({name:'camera.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});await contains(p,'#offerPhotoPicker .photo-status','Foto lista');await click(p,'publish','Publicar oferta');await contains(p,'#myOfferList','Pack con foto TEST');
  const o=(await state(p)).offers.find(x=>x.title==='Pack con foto TEST');assert.equal(o.image_url,o.id+'/photo.jpg');assert.ok((await state(p)).photos[o.image_url]>0);await verifyPhotoViewer(p,p.locator('#myOfferList .card').filter({hasText:'Pack con foto TEST'}).locator('.photo-thumbnail').first());await click(p,'myOffers','← Volver a mi cuenta');await click(p,'merchant','Cerrar sesión');await p.locator('#home').waitFor();await login(p,'cliente@example.invalid');await p.locator('#dashboard').waitFor();await click(p,'dashboard','Explorar ofertas');await p.locator('#offer-'+o.id+' img.offer-photo').waitFor({state:'visible'});await verifyPhotoViewer(p,p.locator('#offer-'+o.id+' .photo-thumbnail'));assert.equal((await state(p)).payments.length,0);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+});
+
+test('installation confirmation is voluntary, authenticated, and removable',async t=>{
+ const {page:p,unexpected,errors}=await mobile(t);
+ await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+ await login(p,'cliente@example.invalid');await p.locator('#dashboard').waitFor();
+ assert.equal((await state(p)).calls.filter(c=>c.rpc==='antigaspi_install_confirmation').length,0);
+ await p.getByRole('button',{name:'Confirmar instalación',exact:true}).tap();
+ await contains(p,'.install-confirmation','Instalación confirmada');
+ assert.equal((await state(p)).installConfirmed,true);
+ await p.getByRole('button',{name:'Retirar confirmación',exact:true}).tap();
+ await contains(p,'.install-confirmation','Confirmación retirada');
+ assert.equal((await state(p)).installConfirmed,false);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+test('independent enterprise PWA restricts analytics to authorized account and preserves financial report',async t=>{
+ const {page:p,unexpected,errors}=await mobile(t);
+ await p.goto(origin+'/enterprise/');await p.locator('#login').waitFor();
+ assert.equal(await p.locator('link[rel=manifest]').getAttribute('href'),'./manifest.webmanifest');
+ const sign=async email=>{await p.locator('#email').fill(email);await p.locator('#password').fill('TestPassword123!');await p.getByRole('button',{name:'Entrar al panel'}).click();};
+ await sign('cliente@example.invalid');await contains(p,'#status','no tiene acceso');
+ assert.equal(await p.locator('#analyticsContent').isVisible(),false);
+ await sign('comerciante@example.invalid');await p.locator('#analyticsContent').waitFor({state:'visible'});
+ await contains(p,'#analyticsMetrics','Cuentas con instalación confirmada');
+ await contains(p,'#analyticsCities','Santiago');
+ await contains(p,'#commission','1.350');
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await p.getByRole('button',{name:'Salir',exact:true}).click();
+ await p.locator('#login').waitFor();assert.equal(await p.locator('#analyticsContent').isVisible(),false);assert.equal(await p.locator('#analyticsMetrics').textContent(),'');
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
