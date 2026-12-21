@@ -23,7 +23,7 @@ test('Enterprise has a distinct manifest identity, independent scope and valid A
  const html=read('enterprise/index.html');
  assert.match(html,/manifest-src 'self'/);assert.match(html,/worker-src 'self'/);
  assert.match(html,/rel="manifest" href="\.\/manifest\.webmanifest\?v=pwa-2"/);
- assert.match(html,/enterprise-install\.js\?v=pwa-2/);
+ assert.match(html,/enterprise-install\.js\?v=pwa-3/);
 });
 test('Enterprise worker never caches or intercepts private requests and rejects offline navigation',async()=>{
  const handlers={},requests=[];
@@ -40,4 +40,31 @@ test('Enterprise worker never caches or intercepts private requests and rejects 
  ]){let called=false;handlers.fetch({request:req,respondWith:()=>called=true});assert.equal(called,false);}
  let response;handlers.fetch({request:{url:scope,method:'GET',mode:'navigate'},respondWith:p=>response=p});
  const offline=await response;assert.equal(offline.status,503);assert.equal(offline.headers.get('Cache-Control'),'no-store');assert.equal(requests.length,1);assert.equal(requests[0][1].cache,'no-store');
+});
+
+test('public identity is explicit and stable while Enterprise is the more specific worker scope',()=>{
+ const base='https://example.invalid/AntiGaspi-/';
+ const pub=JSON.parse(read('manifest.webmanifest'));
+ const ent=JSON.parse(read('enterprise/manifest.webmanifest'));
+ assert.equal(new URL(pub.id,new URL(base).origin).href,'https://example.invalid/');
+ assert.equal(new URL(ent.id,new URL(base).origin).href,base+'enterprise/');
+ assert.equal(new URL(ent.scope,base+'enterprise/manifest.webmanifest').href,base+'enterprise/');
+ assert.equal(new URL(pub.scope,base+'manifest.webmanifest').href,base);
+});
+test('standalone alone does not hide installation help and the correct worker is registered',async()=>{
+ const nodes=Object.fromEntries(['enterpriseInstall','enterpriseInstallButton','enterpriseInstallStatus','enterpriseInstallHelp','enterpriseInstallUrl','enterpriseCopyLink'].map(id=>[id,{hidden:false,addEventListener(n,f){this[n]=f;}}]));
+ nodes.enterpriseInstallButton.hidden=true;
+ const handlers={},scope='https://example.invalid/AntiGaspi-/enterprise/',regs=[],copied=[];
+ vm.runInNewContext(read('assets/enterprise-install.js'),{URL,document:{getElementById:id=>nodes[id]},window:{location:{href:scope+'index.html'},isSecureContext:true,matchMedia:()=>({matches:true}),addEventListener:(n,f)=>handlers[n]=f},navigator:{serviceWorker:{register:async(url,opts)=>{regs.push([url,opts.scope]);return {scope};}},clipboard:{writeText:async s=>copied.push(s)}}});
+ await Promise.resolve();
+ assert.equal(nodes.enterpriseInstall.hidden,false);
+ assert.equal(nodes.enterpriseInstallHelp.open,true);
+ assert.equal(nodes.enterpriseInstallUrl.value,scope);
+ assert.deepEqual(regs,[[scope+'service-worker.js',scope]]);
+ await nodes.enterpriseCopyLink.click();assert.deepEqual(copied,[scope]);
+ handlers.beforeinstallprompt({preventDefault(){},prompt:async()=>{},userChoice:Promise.resolve({outcome:'accepted'})});
+ assert.equal(nodes.enterpriseInstallButton.hidden,false);
+ await nodes.enterpriseInstallButton.click();
+ assert.match(nodes.enterpriseInstallStatus.textContent,/Instalación solicitada/);
+ handlers.appinstalled();assert.equal(nodes.enterpriseInstall.hidden,false);assert.equal(nodes.enterpriseInstallButton.hidden,true);
 });
