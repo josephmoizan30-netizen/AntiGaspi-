@@ -2,7 +2,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('Enterprise has private scoped manifest and no cached admin data',()=>{
- const m=JSON.parse(read('enterprise/manifest.webmanifest'));assert.equal(m.scope,'./');assert.equal(m.id,'./');assert.equal(m.start_url,'./');assert.equal(m.name,'AntiGaspi Enterprise');
+ const m=JSON.parse(read('enterprise/manifest.webmanifest'));assert.equal(m.scope,'./');assert.equal(m.id,'/AntiGaspi-/enterprise/');assert.equal(m.start_url,'./');assert.equal(m.name,'AntiGaspi Enterprise');
  for(const icon of m.icons){const b=fs.readFileSync(path.join(__dirname,'../enterprise',icon.src));assert.equal(b.readUInt32BE(16),parseInt(icon.sizes));assert.equal(b.readUInt32BE(20),parseInt(icon.sizes));}
  assert.doesNotMatch(read('enterprise/service-worker.js'),/caches\.open|cache\.put/);assert.match(read('assets/enterprise.js'),/persistSession:false/);
 });
