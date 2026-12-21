@@ -1,6 +1,6 @@
 'use strict';
 // Independent administrative scope; never cache anything.
-self.addEventListener('install',()=>{self.skipWaiting();});
+self.addEventListener('install',event=>{event.waitUntil(self.skipWaiting());});
 self.addEventListener('activate',event=>{event.waitUntil(self.clients.claim());});
 self.addEventListener('fetch',event=>{
  const req=event.request;
