@@ -53,6 +53,7 @@ jobs:
         run: |
           docker cp tests/private-order-functions.psql "$PG_CONTAINER":/tmp/antigaspi/tests/
           docker cp supabase/migrations-drafts/private-order-functions.sql "$PG_CONTAINER":/tmp/antigaspi/supabase/migrations-drafts/
+          docker cp supabase/migrations-drafts/sale-units-test.sql "$PG_CONTAINER":/tmp/antigaspi/supabase/migrations-drafts/
           docker exec "$PG_CONTAINER" createdb -U postgres antigaspi_order_disposable_test
           docker exec "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 -d antigaspi_order_disposable_test -f /tmp/antigaspi/tests/private-order-functions.psql
 

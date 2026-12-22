@@ -158,3 +158,41 @@ BEGIN
  RAISE NOTICE 'Private order function assertions passed';
 END $test$;
 ROLLBACK;
+
+-- Additional assertions for the sale-unit migration in the same disposable database.
+GRANT SELECT,INSERT ON public.offers TO authenticated;
+GRANT UPDATE(quantity) ON public.offers TO authenticated;
+GRANT SELECT ON public.orders TO authenticated;
+\ir ../supabase/migrations-drafts/sale-units-test.sql
+BEGIN;
+DO $sale_test$
+DECLARE c uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); kg uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); p uuid:=gen_random_uuid(); o uuid; o2 uuid; o3 uuid;
+BEGIN
+ INSERT INTO public.profiles VALUES(c,'customer'),(m,'merchant');
+ INSERT INTO public.businesses VALUES(b,true);
+ INSERT INTO public.offers(id,business_id,quantity,sale_price,is_active,pickup_end,sale_unit)
+ VALUES(kg,b,10,1000,true,now()+interval '1 day','kg'),(u,b,5,500,true,now()+interval '1 day','unit');
+ INSERT INTO public.offers(id,business_id,quantity,sale_price,is_active,pickup_end) VALUES(p,b,3,3000,true,now()+interval '1 day');
+ IF (SELECT sale_unit FROM public.offers WHERE id=p)<>'pack' THEN RAISE EXCEPTION 'Legacy default changed'; END IF;
+ IF has_function_privilege('anon','public.reserve_offer_with_unit(uuid,integer,text)','EXECUTE') OR has_function_privilege('anon','antigaspi_order_private.reserve_offer_with_unit(uuid,integer,text)','EXECUTE') OR has_column_privilege('authenticated','public.offers','sale_unit','UPDATE') THEN RAISE EXCEPTION 'Permission leak'; END IF;
+ IF (SELECT prosecdef FROM pg_proc WHERE oid='public.reserve_offer_with_unit(uuid,integer,text)'::regprocedure) THEN RAISE EXCEPTION 'Public wrapper is privileged'; END IF;
+ BEGIN UPDATE public.offers SET sale_unit='invalid' WHERE id=kg; RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Invalid sale unit accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',m::text,true);
+ BEGIN PERFORM public.reserve_offer_with_unit(kg,1,'kg'); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Merchant reserved'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Cliente no autorizado' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',c::text,true);
+ BEGIN PERFORM public.reserve_offer(kg,1); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Legacy client reserved kilo'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Oferta no disponible' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.reserve_offer_with_unit(u,1,'kg'); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Mismatched mode accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Oferta no disponible' THEN RAISE; END IF; END;
+ o:=public.reserve_offer_with_unit(kg,2,'kg');
+ o2:=public.reserve_offer_with_unit(u,3,'unit');
+ o3:=public.reserve_offer(p,1);
+ BEGIN PERFORM public.reserve_offer_with_unit(kg,9,'kg'); RAISE EXCEPTION USING ERRCODE='ZX002',MESSAGE='Oversold kilos'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Oferta no disponible' THEN RAISE; END IF; END;
+ IF public.cancel_order(o) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Kilo cancellation failed'; END IF;
+ RESET ROLE;
+ IF (SELECT quantity FROM public.offers WHERE id=kg)<>10 OR (SELECT quantity FROM public.offers WHERE id=u)<>2 OR (SELECT quantity FROM public.offers WHERE id=p)<>2 THEN RAISE EXCEPTION 'Stock invariant failed'; END IF;
+ IF (SELECT sale_unit FROM public.orders WHERE id=o)<>'kg' OR (SELECT total_amount FROM public.orders WHERE id=o)<>2000 OR (SELECT status FROM public.orders WHERE id=o)<>'cancelled'
+ OR (SELECT sale_unit FROM public.orders WHERE id=o2)<>'unit' OR (SELECT total_amount FROM public.orders WHERE id=o2)<>1500
+ OR (SELECT sale_unit FROM public.orders WHERE id=o3)<>'pack' OR (SELECT total_amount FROM public.orders WHERE id=o3)<>3000 THEN RAISE EXCEPTION 'Order mode/CLP invariant failed'; END IF;
+ RAISE NOTICE 'Sale unit, price, stock and permissions assertions passed';
+END $sale_test$;
+ROLLBACK;
