@@ -50,10 +50,11 @@
     if(name==='enterprise_admin_report'&&state.user?.id===ids.merchant)return result({mode:'TEST',started_at:new Date().toISOString(),totals:{gross:9000,commission:1350,merchant:7650,sales:1,refunds:0},entries:[],count:0,businesses:[],settlements:[]});
     if(name==='enterprise_admin_analytics'&&state.user?.id===ids.merchant)return result({mode:'TEST',accounts:{total:2,customers:1,merchants:1},registrations:{total:2,customers:1,merchants:1},installations:{total:1,customers:1,merchants:0,period:1},active_customers:1,businesses:{active:1,inactive:0},daily:[{day:'2026-12-21',customers:1,merchants:1}],cities:[{city:'Santiago',sales:1,gross:9000}]});
     if(state.user?.id!==ids.customer)return error();
-    if(name==='reserve_offer'){
+    if(name==='reserve_offer'||name==='reserve_offer_with_unit'){
       const o=state.offers.find(x=>x.id===args.p_offer_id),n=args.p_quantity;
-      if(!o||!o.is_active||!Number.isInteger(n)||n<1||n>o.quantity)return error();
-      o.quantity-=n;const id=crypto.randomUUID();state.orders.push({id,offer_id:o.id,customer_id:ids.customer,quantity:n,total_amount:n*o.sale_price,status:'pending',created_at:new Date().toISOString()});return result(id);
+      const unit=name==='reserve_offer'?'pack':args.p_sale_unit;
+      if(!o||!o.is_active||!Number.isInteger(n)||n<1||n>o.quantity||!['kg','unit','pack'].includes(unit)||unit!==(o.sale_unit||'pack'))return error();
+      o.quantity-=n;const id=crypto.randomUUID();state.orders.push({id,offer_id:o.id,customer_id:ids.customer,quantity:n,sale_unit:unit,total_amount:n*o.sale_price,status:'pending',created_at:new Date().toISOString()});return result(id);
     }
     if(name==='cancel_order'){
       const o=state.orders.find(x=>x.id===args.p_order_id&&x.customer_id===ids.customer&&x.status==='pending');if(!o||state.payments.some(p=>p.order_id===o.id&&p.status!=='rejected'))return result(false);

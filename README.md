@@ -21,3 +21,7 @@ La seguridad del servidor, las políticas RLS y las funciones Edge deben verific
 ## Mapa de comercios (TEST)
 
 La pantalla de ofertas incluye un mapa interactivo bajo demanda, con marcadores de comercios y sus packs. Solo se muestran coordenadas públicas guardadas por el comercio; la ubicación del cliente se usa localmente para ordenar y calcular distancias en línea recta. Los comercios sin coordenadas siguen en la lista. Las teselas de OpenStreetMap se solicitan únicamente al abrir el mapa, sin precarga ni caché independiente y con atribución visible; servicio comunitario sin garantía de disponibilidad. Revisar capacidad y política de uso antes de un lanzamiento masivo: https://operations.osmfoundation.org/policies/tiles/.
+
+## Modalidades de venta (TEST)
+
+Las ofertas admiten `pack` (por defecto para ofertas anteriores), `kg` (kilos enteros) y `unit` (unidades enteras). Cada precio es por la modalidad elegida; el servidor conserva la unidad en el pedido, calcula el total CLP y descuenta/restaura el stock de forma transaccional. No se admiten fracciones de kg en esta versión. Desplegar primero `supabase/migrations-drafts/sale-units-test.sql`. Los clientes antiguos solo pueden reservar packs.

@@ -324,3 +324,31 @@ test('old public entry redirects to scoped entry preserving query and fragment',
  assert.equal(new URL(p.url()).pathname,'/index.html');
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
+
+test('mobile merchant sale modes and customer kilos reservation/cancellation',async t=>{
+ const {page:p,errors,unexpected}=await mobile(t);
+ await login(p,'comerciante@example.invalid');await p.locator('#merchant').waitFor();
+ const fmt=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d).replace(' ','T');
+ for(const [unit,title,price,quantity,label] of [['kg','Tomates TEST',1000,10,'kg'],['unit','Croissants TEST',500,5,'unidades']]){
+  await click(p,'merchant','➕ Publicar oferta');await p.locator('#offerBusiness option').first().waitFor({state:'attached'});
+  await p.locator('#saleUnit').selectOption(unit);
+  await contains(p,'#offerQuantityLabel',label);
+  await p.locator('#offerTitle').fill(title);await p.locator('#offerDescription').fill('Producto ficticio');await p.locator('#originalPrice').fill(String(price*2));await p.locator('#salePrice').fill(String(price));await p.locator('#offerQuantity').fill(String(quantity));
+  await p.locator('#pickupStart').fill(fmt(new Date(Date.now()+3600000)));await p.locator('#pickupEnd').fill(fmt(new Date(Date.now()+7200000)));await click(p,'publish','Publicar oferta');await contains(p,'#myOfferList',title);
+  const offer=(await state(p)).offers.find(o=>o.title===title);assert.equal(offer.sale_unit,unit);assert.equal(offer.quantity,quantity);
+  await contains(p,'#myOfferList .card',quantity+' '+label);
+  await click(p,'myOffers','← Volver a mi cuenta');await p.locator('#merchant').waitFor();
+ }
+ await click(p,'merchant','Cerrar sesión');await p.locator('#home').waitFor();await login(p,'cliente@example.invalid');await p.locator('#dashboard').waitFor();
+ await click(p,'dashboard','Explorar ofertas');
+ const s=await state(p),kg=s.offers.find(o=>o.sale_unit==='kg'),unit=s.offers.find(o=>o.sale_unit==='unit');
+ const k=p.locator('#offer-'+kg.id),u=p.locator('#offer-'+unit.id);
+ await contains(p,'#offer-'+kg.id,'/ kg');await contains(p,'#offer-'+unit.id,'/ unidad');
+ const input=k.locator('input[type=number]'), reserve=k.getByRole('button',{name:'Reservar ahora'});
+ await input.fill('1.5');assert.equal(await reserve.isDisabled(),true);
+ await input.fill('2');await contains(p,'#offer-'+kg.id,'2.000');await reserve.click();
+ await contains(p,'#orderDetails','Cantidad: 2 kg');await contains(p,'#orderDetails','2.000');
+ let next=await state(p);assert.equal(next.orders[0].sale_unit,'kg');assert.equal(next.orders[0].total_amount,2000);assert.equal(next.offers.find(o=>o.id===kg.id).quantity,8);
+ await click(p,'confirmation','Mis pedidos');await contains(p,'#ordersList','Cantidad: 2 kg');await p.locator('#ordersList').getByRole('button',{name:'Cancelar reserva'}).click();await contains(p,'#ordersList','Cancelado');
+ next=await state(p);assert.equal(next.offers.find(o=>o.id===kg.id).quantity,10);assert.equal(next.payments.length,0);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});

@@ -67,7 +67,7 @@ const AntiGaspiMap=(()=>{
     box.append(node('h3',p.b.name),node('p',p.b.address+' · '+p.b.city));
     if(p.km!==null)box.append(node('p','A '+p.km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance'));
     for(const o of p.offers){
-      const b=node('button',o.title+' · $'+Number(o.sale_price).toLocaleString('es-CL'),'map-offer-link');b.type='button';
+      const b=node('button',o.title+' · $'+Number(o.sale_price).toLocaleString('es-CL')+' / '+({kg:'kg',unit:'unidad',pack:'pack'}[o.sale_unit]||'pack'),'map-offer-link');b.type='button';
       b.onclick=()=>{const target=document.getElementById('offer-'+o.id);if(target){target.scrollIntoView({block:'start'});target.focus({preventScroll:true});}};box.append(b);
     }
     [...$('mapPins').children].forEach(pin=>pin.setAttribute('aria-pressed',String(pin.getAttribute('aria-label')===p.b.name+': '+p.offers.length+' oferta(s)')));
