@@ -119,7 +119,14 @@ test('TEST mobile geolocation filters by city, calculates distance locally, and 
   await p.locator('#cityFilter').fill('Santiago');await contains(p,'#offerList','Pack ficticio');
   await p.locator('#nearbyButton').click();await contains(p,'#offerList','km en línea recta');
   assert.equal((await state(p)).calls.some(c=>c.op==='update'),false);
+  await p.locator('#cityFilter').fill('panaderia calle ficticia');await contains(p,'#offerList','Pack ficticio');
+  assert.equal(await p.locator('#radiusPanel').isVisible(),true);
+  await p.locator('#radiusFilter').selectOption('1');await contains(p,'#offerList','No hay ofertas');
+  await p.locator('#radiusFilter').selectOption('3');await contains(p,'#offerList','Pack ficticio');
+  const route=new URL(await p.getByRole('link',{name:'Cómo llegar al comercio'}).getAttribute('href'));
+  assert.equal(route.searchParams.get('destination'),'-33.45,-70.66');assert.equal(route.searchParams.has('origin'),false);
   await p.locator('#clearLocation').click();assert.equal(await p.locator('.distance').count(),0);
+  assert.equal(await p.locator('#radiusPanel').isVisible(),false);assert.equal(await p.locator('#radiusFilter').inputValue(),'0');
   await click(p,'offers','← Volver al inicio');await login(p,'comerciante@example.invalid');
   await click(p,'merchant','🏪 Mi comercio');await contains(p,'#businessList','Panaderia ficticia');
   await p.locator('#businessList details summary').click();

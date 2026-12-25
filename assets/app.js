@@ -15,7 +15,13 @@ function show(page,mode='push',variant=''){
     closePhotoViewer(true);
     const changed=page!==currentPage||variant!==currentVariant;
     if(currentPage==='offers'&&page!=='offers')cityDraft=val('cityFilter');
-    if(changed)navigationRevision++;
+    if(changed){
+        navigationRevision++;
+        // Clear any displayed or typed pickup credentials when leaving a screen.
+        document.querySelectorAll('[data-pickup-code]').forEach(n=>{n.value='';if(n.readOnly)n.hidden=true;});
+        document.querySelectorAll('[data-pickup-copy]').forEach(n=>n.hidden=true);
+        document.querySelectorAll('[data-pickup-info]').forEach(n=>n.textContent='');
+    }
     currentPage=page;currentVariant=variant;
     if(page!=='notifications')stopNotifications();
     if(page!=='offers')resetNearby();
@@ -305,48 +311,53 @@ function addPickupControls(c,o,context){
     const isCustomer=context.profile.role==='customer';
     const area=document.createElement('div');c.appendChild(area);
     text(area,'p','RETIRO — MODO TEST','test');
-    const info=text(area,'p','');
+    const info=text(area,'p','');info.setAttribute('role','status');info.dataset.pickupInfo='';
     const visibleCode=document.createElement('input');
-    visibleCode.type='text';visibleCode.autocomplete='off';visibleCode.spellcheck=false;
+    visibleCode.type='text';visibleCode.autocomplete='off';visibleCode.spellcheck=false;visibleCode.autocapitalize='none';visibleCode.dataset.pickupCode='';
     visibleCode.setAttribute('aria-label',isCustomer?'Tu código de retiro':'Código de retiro del cliente');
     visibleCode.placeholder=isCustomer?'Código de retiro':'Pega el código completo';visibleCode.readOnly=isCustomer;
     visibleCode.hidden=isCustomer;area.appendChild(visibleCode);
     const button=text(area,'button',isCustomer?'Mostrar código de retiro':'Validar retiro');
     const copy=isCustomer?text(area,'button','Copiar código'):null;
-    if(copy){copy.hidden=true;copy.onclick=async()=>{
+    if(copy){copy.dataset.pickupCopy='';copy.hidden=true;copy.onclick=async()=>{
         try{
             assertCurrent(context.revision,context.user.id);
             if(!uuid(visibleCode.value))return;
             await navigator.clipboard.writeText(visibleCode.value);
             assertCurrent(context.revision,context.user.id);info.textContent='Código copiado.';
-        }catch(e){info.textContent='Selecciona y copia el código manualmente.';}
+        }catch(e){visibleCode.focus?.();visibleCode.select?.();info.textContent='Selecciona y copia el código manualmente.';}
     };}
     button.onclick=async()=>{
         if(button.disabled)return;
         button.disabled=true;
+        const route=navigationRevision;
         try{
             assertCurrent(context.revision,context.user.id);
             const current=await identity(isCustomer?'customer':'merchant');
             assertCurrent(context.revision,current.user.id);
+            if(route!==navigationRevision)return;
             if(current.user.id!==context.user.id||!uuid(o.id))throw new UserError('Pedido no válido.');
             if(isCustomer){
                 const code=result(await db.rpc('issue_test_pickup_code',{p_order_id:o.id}));
                 assertCurrent(context.revision,context.user.id);
+                if(route!==navigationRevision)return;
                 if(!uuid(code))throw new UserError('Retiro no disponible.');
                 visibleCode.value=code;visibleCode.hidden=false;copy.hidden=false;
-                info.textContent='Muestra este código solo al comercio al retirar tu pedido.';
+                info.textContent='Muestra este código solo al comercio en el momento de retirar tu pedido. Se puede usar una sola vez.';
             }else{
-                const code=visibleCode.value.trim();
+                const raw=visibleCode.value.trim().toLowerCase();
+                const code=/^[0-9a-f]{32}$/.test(raw)?raw.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5'):raw;
                 if(!uuid(code))throw new UserError('Introduce el código completo.');
                 if(!confirm('¿Confirmas que entregaste este pedido al cliente?'))return;
                 const accepted=result(await db.rpc('collect_test_pickup',{p_order_id:o.id,p_code:code}));
                 assertCurrent(context.revision,context.user.id);
-                if(accepted!==true)throw new UserError('Código inválido o retiro no disponible.');
+                if(route!==navigationRevision)return;
+                if(accepted!==true)throw new UserError('Código inválido o retiro no disponible. Comprueba el horario de retiro.');
                 visibleCode.value='';await merchantOrders(false);
                 assertCurrent(context.revision,context.user.id);message('Retiro confirmado.');
             }
         }catch(e){
-            if(context.revision===authRevision){
+            if(context.revision===authRevision&&route===navigationRevision){
                 if(isCustomer){visibleCode.value='';visibleCode.hidden=true;copy.hidden=true;}
                 info.textContent=e instanceof UserError?e.message:'No se pudo verificar el retiro. Actualiza tus pedidos.';
             }
@@ -447,6 +458,7 @@ function resetNearby(){
     const status=el('geoStatus');if(status)status.textContent='Tu ubicación no se guarda ni se envía. Puedes buscar por ciudad sin compartirla.';
     if(el('nearbyButton'))el('nearbyButton').disabled=false;
     if(el('clearLocation'))el('clearLocation').hidden=true;
+    el('radiusPanel').hidden=true;el('radiusFilter').value='0';
 }
 function getDeviceLocation(success,failure){
     if(!navigator.geolocation){failure();return;}
@@ -461,7 +473,7 @@ function useNearby(){
     b.disabled=true;status.textContent='Buscando tu ubicación…';
     getDeviceLocation((point,accuracy)=>{
         if(revision!==nearbyRevision||el('offers').hidden)return;
-        nearbyPosition=point;b.disabled=false;el('clearLocation').hidden=false;
+        nearbyPosition=point;b.disabled=false;el('clearLocation').hidden=false;el('radiusPanel').hidden=false;
         status.textContent='Ordenado por distancia aproximada en línea recta. Los comercios sin ubicación aparecen al final.'+(accuracy>1000?' Tu señal tiene baja precisión.':'');
         renderOfferResults();
     },()=>{
@@ -506,11 +518,11 @@ async function loadOffers(mode='push'){
 function renderOfferResults(){
     if(!offersReady||el('offers').hidden)return;
     const list=el('offerList');list.textContent='';
-    const ranked=AntiGaspiGeo.rank(offerRows,val('cityFilter'),nearbyPosition);
+    const ranked=AntiGaspiGeo.rank(offerRows,val('cityFilter'),nearbyPosition,val('radiusFilter'));
     el('mapToggle').disabled=false;AntiGaspiMap.update(ranked);
     const news=AntiGaspiNotifications.nearbyNew(ranked);const notice=el('nearbyNotice');notice.hidden=!nearbyPosition||news.length===0;notice.textContent=notice.hidden?'':news.length===1?'¡Hay una oferta nueva a 5 km o menos de ti!':'¡Hay '+news.length+' ofertas nuevas a 5 km o menos de ti!';
     if(!ranked.length)text(list,'p','No hay ofertas disponibles para esta búsqueda.');
-    ranked.forEach(({o,km})=>{const c=card(list);c.id='offer-'+o.id;c.tabIndex=-1;addOfferPhoto(c,o);text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+quantityLabel(o.quantity,o.sale_unit));text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad ('+SALE_UNITS[saleUnit(o.sale_unit)].plural+')');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad ('+SALE_UNITS[saleUnit(o.sale_unit)].plural+')');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isSafeInteger(n)&&n>=1&&n<=o.quantity&&validAmount(n*o.sale_price);b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
+    ranked.forEach(({o,km})=>{const c=card(list);c.id='offer-'+o.id;c.tabIndex=-1;addOfferPhoto(c,o);text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}const destination=AntiGaspiGeo.directions(merchant);if(destination){const route=text(c,'a','Cómo llegar al comercio','location-link');route.href=destination;route.target='_blank';route.rel='noopener noreferrer';}text(c,'p','Retiro en tienda','status');}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+quantityLabel(o.quantity,o.sale_unit));text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad ('+SALE_UNITS[saleUnit(o.sale_unit)].plural+')');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad ('+SALE_UNITS[saleUnit(o.sale_unit)].plural+')');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isSafeInteger(n)&&n>=1&&n<=o.quantity&&validAmount(n*o.sale_price);b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
 }
 
 let reservationBusy=false;
@@ -636,7 +648,7 @@ function bindNavigation(){
 }
 function init(){
     db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
-    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>{if(photoViewer?.dialog.open){closePhotoViewer(false);return;}restoreNavigation(event.state);});bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!el('notifications').hidden)refreshNotifications();});el('cityFilter').addEventListener('input',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);el('saleUnit').addEventListener('change',updateDiscountPreview);
+    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>{if(photoViewer?.dialog.open){closePhotoViewer(false);return;}restoreNavigation(event.state);});bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!el('notifications').hidden)refreshNotifications();});el('cityFilter').addEventListener('input',renderOfferResults);el('radiusFilter').addEventListener('change',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('radiusPanel').hidden=true;el('radiusFilter').value='0';el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);el('saleUnit').addEventListener('change',updateDiscountPreview);
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname.replace(/index\.html$/,''),data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});

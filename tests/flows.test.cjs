@@ -168,12 +168,26 @@ test('merchant sends code only after validation and confirmation, never updates 
     assert.equal(h.state.rpc[0].fn,'collect_test_pickup');assert.equal(h.state.rpc[0].args.p_code,P);
     assert.equal(h.state.rpc[0].args.p_order_id,O);
 });
+test('merchant accepts pasted UUID without hyphens but keeps full entropy',async()=>{
+    const {h,area}=pickupHarness('merchant');const c=await area;
+    const [,,code,button]=c.children[0].children;
+    code.value=P.replaceAll('-','').toUpperCase();h.state.rpcResult=false;await button.onclick();
+    assert.equal(h.state.rpc[0].args.p_code,P);
+});
 test('logout during code issuance prevents disclosure',async()=>{
     const {h,area}=pickupHarness('customer');const c=await area;
     const [,,code,button,copy]=c.children[0].children;
     h.state.rpcResult=P;h.state.rpcGate=deferred();
     const pending=button.onclick();await spin(()=>h.state.rpc.length===1);
     h.signOut();h.state.rpcGate.resolve();await pending;
+    assert.equal(code.hidden,true);assert.equal(code.value,'');assert.equal(copy.hidden,true);
+});
+test('navigating away during code issuance prevents late disclosure',async()=>{
+    const {h,area}=pickupHarness('customer');const c=await area;
+    const [,,code,button,copy]=c.children[0].children;
+    h.state.rpcResult=P;h.state.rpcGate=deferred();
+    const pending=button.onclick();await spin(()=>h.state.rpc.length===1);
+    h.execute("navigationRevision++");h.state.rpcGate.resolve();await pending;
     assert.equal(code.hidden,true);assert.equal(code.value,'');assert.equal(copy.hidden,true);
 });
 test('merchant confirmation reports success only after a true RPC result',async()=>{

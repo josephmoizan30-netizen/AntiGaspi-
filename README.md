@@ -22,6 +22,12 @@ La seguridad del servidor, las políticas RLS y las funciones Edge deben verific
 
 La pantalla de ofertas incluye un mapa interactivo bajo demanda, con marcadores de comercios y sus packs. Solo se muestran coordenadas públicas guardadas por el comercio; la ubicación del cliente se usa localmente para ordenar y calcular distancias en línea recta. Los comercios sin coordenadas siguen en la lista. Las teselas de OpenStreetMap se solicitan únicamente al abrir el mapa, sin precarga ni caché independiente y con atribución visible; servicio comunitario sin garantía de disponibilidad. Revisar capacidad y política de uso antes de un lanzamiento masivo: https://operations.osmfoundation.org/policies/tiles/.
 
+## Retiro en tienda y búsqueda (TEST)
+
+El lanzamiento contempla exclusivamente retiro en tienda, sin despacho. Busca por comuna, nombre o dirección; tras autorizar GPS, filtra opcionalmente por distancia en línea recta (1, 3, 5, 10 o 20 km). Sin límite se mantienen las ofertas sin coordenadas. El enlace «Cómo llegar» abre un servicio de mapas externo solo al tocarlo y contiene únicamente el destino público del comercio; no envía el GPS del cliente. La ruta por dirección sin coordenadas puede ser aproximada.
+
+Para el retiro, el cliente muestra su código único de un pedido pagado TEST; el comerciante dueño del local valida el código en el horario acordado. El servidor consume el código una sola vez, sin modificar pagos ni stock. No se requiere QR.
+
 ## Modalidades de venta (TEST)
 
 Las ofertas admiten `pack` (por defecto para ofertas anteriores), `kg` (kilos enteros) y `unit` (unidades enteras). Cada precio es por la modalidad elegida; el servidor conserva la unidad en el pedido, calcula el total CLP y descuenta/restaura el stock de forma transaccional. No se admiten fracciones de kg en esta versión. Desplegar primero `supabase/migrations-drafts/sale-units-test.sql`. Los clientes antiguos solo pueden reservar packs.
