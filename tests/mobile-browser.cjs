@@ -156,6 +156,38 @@ test('TEST notification center: private order alerts, pickup reminder, session r
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
 
+test('TEST device alerts are opt-in, generic, deduplicated and turn off at logout',async t=>{
+ const {page:p,errors,unexpected}=await mobile(t);
+ await login(p,'cliente@example.invalid');
+ await p.evaluate(()=>{
+   const {ids,state}=window.__antigaspiFixture;
+   state.orders.push({id:ids.order,offer_id:ids.offer,customer_id:ids.customer,quantity:1,total_amount:3000,status:'pending',created_at:new Date().toISOString()});
+   window.__deviceTest={permissionRequests:0,notices:[]};
+   const permission={permission:'default',requestPermission:async()=>{window.__deviceTest.permissionRequests++;permission.permission='granted';return 'granted';}};
+   Object.defineProperty(window,'Notification',{configurable:true,value:permission});
+   const scope=new URL('./index.html',location.href).href;
+   const original=navigator.serviceWorker.getRegistration.bind(navigator.serviceWorker);
+   navigator.serviceWorker.getRegistration=async url=>url===scope?{scope,active:true,showNotification:async(title,options)=>window.__deviceTest.notices.push({title,options})}:original(url);
+ });
+ await click(p,'dashboard','🔔 Notificaciones');
+ await contains(p,'#notificationList','Reserva registrada');
+ assert.equal(await p.evaluate(()=>window.__deviceTest.permissionRequests),0);
+ await p.locator('#enableDeviceAlerts').click();await contains(p,'#deviceAlertStatus','Avisos activados');
+ assert.equal(await p.evaluate(()=>window.__deviceTest.notices.length),0);
+ await p.locator('#testDeviceAlert').click();await contains(p,'#deviceAlertStatus','Aviso de prueba enviado');
+ await p.evaluate(()=>window.__antigaspiFixture.state.orders[0].status='paid');
+ await p.locator('#refreshNotifications').click();await contains(p,'#notificationList','Pedido pagado');
+ await p.waitForFunction(()=>window.__deviceTest.notices.length===2);
+ const notices=await p.evaluate(()=>window.__deviceTest.notices);
+ assert.ok(notices.every(n=>n.title==='AntiGaspi Chile · TEST'&&!JSON.stringify(n).includes('Pack ficticio')&&!JSON.stringify(n).includes('40000000')));
+ await p.locator('#refreshNotifications').click();await contains(p,'#notificationList','Pedido pagado');
+ assert.equal(await p.evaluate(()=>window.__deviceTest.notices.length),2);
+ await click(p,'notifications','← Volver a mi cuenta');await click(p,'dashboard','Cerrar sesión');
+ await login(p,'cliente@example.invalid');await click(p,'dashboard','🔔 Notificaciones');await contains(p,'#deviceAlertStatus','desactivados');
+ assert.equal(await p.locator('#testDeviceAlert').isDisabled(),true);
+ assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+});
+
 test('mobile install experience exposes branded manifest, installation help and only generic offline cache',async t=>{
   const {page:p,errors,unexpected}=await mobile(t);
   await contains(p,'#installPanel','Instala AntiGaspi en tu teléfono');

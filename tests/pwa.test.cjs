@@ -64,3 +64,17 @@ test('legacy payment result stays on the same origin and links back to scoped pu
  assert.match(read('assets/app.js'),/location\.assign\('\.\/payment-result\.html\?payment_id='\+encodeURIComponent\(active\.id\)\)/);
  assert.match(result,/assets\/payment-result\.js/);
 });
+
+test('device notice click focuses only the scoped AntiGaspi public app, never untrusted payload URL',async()=>{
+ const handlers={},opened=[],focused=[],scope='https://example.invalid/AntiGaspi-/index.html';
+ const clients={matchAll:async()=>[{url:scope+'?secret=x',focus:async()=>focused.push('wrong')},{url:scope,focus:async()=>focused.push('public')}],openWindow:async url=>opened.push(url)};
+ vm.runInNewContext(read('service-worker.js'),{URL,self:{registration:{scope},clients,addEventListener:(name,fn)=>handlers[name]=fn}});
+ let pending,closed=0;
+ handlers.notificationclick({notification:{tag:'other',close:()=>closed++,data:{url:'https://evil.invalid'}},waitUntil:p=>pending=p});
+ assert.equal(closed,0);assert.equal(pending,undefined);
+ handlers.notificationclick({notification:{tag:'antigaspi-device-test',close:()=>closed++,data:{url:'https://evil.invalid'}},waitUntil:p=>pending=p});await pending;
+ assert.deepEqual(focused,['public']);assert.equal(closed,1);assert.deepEqual(opened,[]);
+ clients.matchAll=async()=>[{url:'https://example.invalid/AntiGaspi-/enterprise/',focus:async()=>focused.push('enterprise')}];
+ handlers.notificationclick({notification:{tag:'antigaspi-device-test',close:()=>closed++},waitUntil:p=>pending=p});await pending;
+ assert.deepEqual(opened,[scope]);assert.deepEqual(focused,['public']);
+});

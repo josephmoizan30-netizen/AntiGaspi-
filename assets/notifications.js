@@ -18,6 +18,9 @@ const AntiGaspiNotifications=Object.freeze((()=>{
             if(role==='customer'&&o.status==='paid'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end>now&&start<=now+2*HOUR&&end<=now+24*HOUR){
                 out.push({id:o.id+':pickup',kind:'pickup',title:start>now?'Se acerca tu retiro':'Retiro disponible ahora',detail:title,pickupEnd:end,at:end});
             }
+            if(role==='customer'&&o.status==='paid'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end>now&&end<=now+30*60000){
+                out.push({id:o.id+':pickup-ending',kind:'pickup',title:'Tu retiro termina pronto',detail:title,pickupEnd:end,at:end});
+            }
         }
         return out.sort((a,b)=>(b.kind==='pickup')-(a.kind==='pickup')||((b.at||0)-(a.at||0))).slice(0,60);
     }
@@ -25,6 +28,26 @@ const AntiGaspiNotifications=Object.freeze((()=>{
         if(!Array.isArray(ranked))return [];
         return ranked.filter(({o,km})=>typeof km==='number'&&km>=0&&km<=5&&Number.isFinite(timestamp(o?.created_at))&&timestamp(o.created_at)<=now&&now-timestamp(o.created_at)<=DAY);
     }
-    return {orderAlerts,nearbyNew};
+    // Per opt-in session only. First order snapshot is a baseline, so past orders do not trigger alerts.
+    function deviceTracker(){
+        const orders=new Set(),offers=new Set();let initialized=false;
+        function take(rows,seen){
+            const fresh=[];for(const row of rows){if(typeof row?.id!=='string'||seen.has(row.id))continue;seen.add(row.id);fresh.push(row);}
+            return fresh;
+        }
+        return {
+            orders(rows){
+                const fresh=take(rows,orders);
+                if(!initialized){initialized=true;return [];}
+                return fresh;
+            },
+            nearby(rows){return take(rows.map(r=>r.o),offers);}
+        };
+    }
+    const deviceMessage=kind=>kind==='test'?'Aviso de prueba. Las notificaciones de esta sesión funcionan.':
+        kind==='nearby'?'Hay una oferta nueva cerca. Abre AntiGaspi para verla.':
+        kind==='pickup'?'Tienes un aviso de retiro. Abre AntiGaspi para consultar los detalles.':
+        'Tienes novedades en tus pedidos. Abre AntiGaspi para consultar los detalles.';
+    return {orderAlerts,nearbyNew,deviceTracker,deviceMessage};
 })());
 if(typeof module!=='undefined')module.exports=AntiGaspiNotifications;

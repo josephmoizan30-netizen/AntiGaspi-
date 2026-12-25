@@ -22,6 +22,10 @@ La seguridad del servidor, las políticas RLS y las funciones Edge deben verific
 
 La pantalla de ofertas incluye un mapa interactivo bajo demanda, con marcadores de comercios y sus packs. Solo se muestran coordenadas públicas guardadas por el comercio; la ubicación del cliente se usa localmente para ordenar y calcular distancias en línea recta. Los comercios sin coordenadas siguen en la lista. Las teselas de OpenStreetMap se solicitan únicamente al abrir el mapa, sin precarga ni caché independiente y con atribución visible; servicio comunitario sin garantía de disponibilidad. Revisar capacidad y política de uso antes de un lanzamiento masivo: https://operations.osmfoundation.org/policies/tiles/.
 
+## Avisos del teléfono (TEST)
+
+Desde **Notificaciones**, el usuario autenticado puede activar voluntariamente avisos en el dispositivo y enviar un aviso de prueba. Solo funcionan con la aplicación abierta y visible; se desactivan al cerrar sesión o recargar. Se verifican los pedidos autorizados cada minuto, se avisa de cambios nuevos (sin repetir estados anteriores ni cada actualización) y del retiro próximo. Las ofertas cercanas se avisan al actualizar el catálogo con GPS activo. No se almacenan suscripciones ni GPS; el aviso del sistema es genérico y no contiene información del pedido. No se ha habilitado Web Push para la aplicación cerrada; necesita un emisor de servidor, claves privadas, consentimiento por dispositivo, caducidad y pruebas de entrega.
+
 ## Retiro en tienda y búsqueda (TEST)
 
 El lanzamiento contempla exclusivamente retiro en tienda, sin despacho. Busca por comuna, nombre o dirección; tras autorizar GPS, filtra opcionalmente por distancia en línea recta (1, 3, 5, 10 o 20 km). Sin límite se mantienen las ofertas sin coordenadas. El enlace «Cómo llegar» abre un servicio de mapas externo solo al tocarlo y contiene únicamente el destino público del comercio; no envía el GPS del cliente. La ruta por dirección sin coordenadas puede ser aproximada.

@@ -11,6 +11,17 @@ self.addEventListener('install',event=>{
 self.addEventListener('activate',event=>{
     event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('antigaspi-offline-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
 });
+// Only our generic device alerts use this notification tag; never open a URL from a payload.
+self.addEventListener('notificationclick',event=>{
+    if(event.notification.tag!=='antigaspi-device-test')return;
+    event.notification.close();
+    event.waitUntil((async()=>{
+        const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+        const app=windows.find(client=>client.url===INDEX);
+        if(app){await app.focus();return;}
+        await self.clients.openWindow(INDEX);
+    })());
+});
 self.addEventListener('fetch',event=>{
     const request=event.request;
     if(request.method!=='GET')return;

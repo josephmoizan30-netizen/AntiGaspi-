@@ -21,3 +21,24 @@ test('new offer alert counts only valid recent offers within five kilometers',()
  const r=(km,created)=>({km,o:{created_at:created}});
  assert.equal(n.nearbyNew([r(0,time(-2)),r(5,time(-23)),r(6,time(-1)),r(null,time(-1)),r(1,time(-25)),r(1,time(1)),r(1,null)],now).length,2);
 });
+
+test('warns paid customer before closing time even for a long pickup window, never after expiry',()=>{
+ const paid=order('paid',{offers:{title:'Pack',pickup_start:time(-5),pickup_end:time(.25)}});
+ assert.ok(n.orderAlerts([paid],'customer',now).some(a=>a.id.endsWith(':pickup-ending')));
+ assert.ok(!n.orderAlerts([paid],'merchant',now).some(a=>a.id.endsWith(':pickup-ending')));
+ assert.ok(!n.orderAlerts([paid],'customer',now+3600000).some(a=>a.kind==='pickup'));
+});
+test('device opt-in starts with a baseline and sends each new state or nearby offer only once per session',()=>{
+ const tracker=n.deviceTracker(),pending={id:'order:pending',kind:'pending'},paid={id:'order:paid',kind:'paid'};
+ assert.deepEqual(tracker.orders([pending]),[]);
+ assert.deepEqual(tracker.orders([pending,paid]),[paid]);
+ assert.deepEqual(tracker.orders([paid]),[]);
+ const nearby={o:{id:'offer1',title:'Private detail'}};
+ assert.deepEqual(tracker.nearby([nearby]),[nearby.o]);
+ assert.deepEqual(tracker.nearby([nearby]),[]);
+ assert.deepEqual(n.deviceTracker().orders([paid]),[]);
+});
+test('OS notification text is generic and never uses user or order data',()=>{
+ for(const kind of ['pickup','order','nearby','test'])assert.equal(typeof n.deviceMessage(kind),'string');
+ assert.equal(n.deviceMessage({title:'SECRET',id:'123'}),n.deviceMessage('order'));
+});

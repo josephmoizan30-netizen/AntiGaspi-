@@ -520,7 +520,8 @@ function renderOfferResults(){
     const list=el('offerList');list.textContent='';
     const ranked=AntiGaspiGeo.rank(offerRows,val('cityFilter'),nearbyPosition,val('radiusFilter'));
     el('mapToggle').disabled=false;AntiGaspiMap.update(ranked);
-    const news=AntiGaspiNotifications.nearbyNew(ranked);const notice=el('nearbyNotice');notice.hidden=!nearbyPosition||news.length===0;notice.textContent=notice.hidden?'':news.length===1?'¡Hay una oferta nueva a 5 km o menos de ti!':'¡Hay '+news.length+' ofertas nuevas a 5 km o menos de ti!';
+    const news=AntiGaspiNotifications.nearbyNew(ranked);
+    if(nearbyPosition&&deviceAlertsCurrent(deviceAlerts))void checkDeviceNearbyAlerts(deviceAlerts,AntiGaspiNotifications.nearbyNew(AntiGaspiGeo.rank(offerRows,'',nearbyPosition)));const notice=el('nearbyNotice');notice.hidden=!nearbyPosition||news.length===0;notice.textContent=notice.hidden?'':news.length===1?'¡Hay una oferta nueva a 5 km o menos de ti!':'¡Hay '+news.length+' ofertas nuevas a 5 km o menos de ti!';
     if(!ranked.length)text(list,'p','No hay ofertas disponibles para esta búsqueda.');
     ranked.forEach(({o,km})=>{const c=card(list);c.id='offer-'+o.id;c.tabIndex=-1;addOfferPhoto(c,o);text(c,'h2',o.title);text(c,'p',o.description||'');const merchant=o.businesses;if(merchant){text(c,'p',merchant.name+' · '+merchant.city);text(c,'p',merchant.address);if(km!==null)text(c,'p','A '+km.toLocaleString('es-CL',{maximumFractionDigits:1})+' km en línea recta','distance');if(AntiGaspiGeo.valid(merchant.latitude,merchant.longitude)){const link=text(c,'a','Ver ubicación en mapa','location-link');link.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(merchant.latitude)+'&mlon='+encodeURIComponent(merchant.longitude)+'#map=17/'+merchant.latitude+'/'+merchant.longitude;link.target='_blank';link.rel='noopener noreferrer';}const destination=AntiGaspiGeo.directions(merchant);if(destination){const route=text(c,'a','Cómo llegar al comercio','location-link');route.href=destination;route.target='_blank';route.rel='noopener noreferrer';}text(c,'p','Retiro en tienda','status');}const saved=renderPrices(c,o);text(c,'p','Disponibles: '+quantityLabel(o.quantity,o.sale_unit));text(c,'p','Retiro desde: '+date(o.pickup_start));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'label','Cantidad ('+SALE_UNITS[saleUnit(o.sale_unit)].plural+')');const q=document.createElement('input');q.type='number';q.min='1';q.max=String(o.quantity);q.step='1';q.value='1';q.setAttribute('aria-label','Cantidad ('+SALE_UNITS[saleUnit(o.sale_unit)].plural+')');c.appendChild(q);const total=text(c,'p','Total estimado: '+money(o.sale_price),'price'),ts=text(c,'p','Ahorro total: '+money(saved),'total-savings');ts.hidden=saved<=0;const b=text(c,'button','Reservar ahora');q.oninput=()=>{const n=Number(q.value),valid=Number.isSafeInteger(n)&&n>=1&&n<=o.quantity&&validAmount(n*o.sale_price);b.disabled=!valid;total.textContent=valid?'Total estimado: '+money(n*o.sale_price):'Cantidad inválida';ts.hidden=!valid||saved<=0;if(valid)ts.textContent='Ahorro total: '+money(n*saved);};b.onclick=()=>reserve(o,q,b);});
 }
@@ -578,7 +579,7 @@ function stopNotifications(){
     const list=el('notificationList');if(list)list.textContent='';
     const status=el('notificationStatus');if(status)status.textContent='';
 }
-function clearNotifications(){stopNotifications();notificationRead.clear();}
+function clearNotifications(){stopNotifications();stopDeviceAlerts();notificationRead.clear();}
 function notificationCurrent(run,context){
     return run===notificationRun&&context===notificationContext&&context.revision===authRevision&&context.user.id===authUserId&&!el('notifications').hidden;
 }
@@ -586,7 +587,7 @@ async function openNotifications(mode='push'){
     stopNotifications();show('notifications',mode);const run=notificationRun;
     el('notificationStatus').textContent='Cargando avisos…';el('refreshNotifications').disabled=true;el('readNotifications').disabled=true;
     try{const context=await identity();if(run!==notificationRun||el('notifications').hidden)return;
-        notificationContext=context;await refreshNotifications();
+        notificationContext=context;renderDeviceAlertControls();await refreshNotifications();
     }catch(e){if(run===notificationRun){el('notificationStatus').textContent='No se pudieron cargar los avisos. Vuelve a tu cuenta.';}}
 }
 async function readNotificationOrders(context){
@@ -627,6 +628,7 @@ async function refreshNotifications(){
         const rows=await readNotificationOrders(context);if(!notificationCurrent(run,context))return;
         notificationAlerts=AntiGaspiNotifications.orderAlerts(rows,context.profile.role);
         renderNotifications();
+        if(deviceAlertsCurrent(deviceAlerts))await checkDeviceOrderAlerts(deviceAlerts,notificationAlerts);
     }catch(e){
         if(notificationCurrent(run,context)){notificationAlerts=[];el('notificationList').textContent='';el('readNotifications').disabled=true;el('notificationStatus').textContent='No se pudieron verificar los avisos. Actualiza para reintentar.';}
     }finally{
@@ -635,6 +637,92 @@ async function refreshNotifications(){
             notificationTimer=setTimeout(()=>{if(!document.hidden)refreshNotifications();},60000);
         }
     }
+}
+// Device notices are opt-in for the current signed-in session only. No push subscription or GPS is stored.
+let deviceAlerts=null,deviceAlertTimer=null,deviceEnableRun=0,deviceEnableBusy=false;
+function deviceSupport(){
+    return typeof Notification!=='undefined'&&'serviceWorker' in navigator&&window.isSecureContext===true;
+}
+function deviceAlertsCurrent(state){
+    return !!state&&state===deviceAlerts&&state.context.revision===authRevision&&state.context.user.id===authUserId;
+}
+function renderDeviceAlertControls(status){
+    const active=deviceAlertsCurrent(deviceAlerts),supported=deviceSupport();
+    el('enableDeviceAlerts').disabled=!notificationContext||!supported||active||deviceEnableBusy;
+    el('testDeviceAlert').disabled=!active;
+    el('disableDeviceAlerts').disabled=!active;
+    if(status!==undefined)el('deviceAlertStatus').textContent=status;
+    else el('deviceAlertStatus').textContent=active?'Avisos activados durante esta sesión.':supported?'Los avisos del teléfono están desactivados.':'Este navegador no admite avisos del teléfono.';
+}
+async function deviceRegistration(){
+    const scope=new URL('./index.html',location.href).href;
+    const reg=await navigator.serviceWorker.getRegistration(scope);
+    if(!reg?.active||reg.scope!==scope||typeof reg.showNotification!=='function')throw Error('Worker not ready');
+    return reg;
+}
+function stopDeviceAlerts(){
+    deviceEnableRun++;deviceEnableBusy=false;deviceAlerts=null;
+    if(deviceAlertTimer!==null)clearTimeout(deviceAlertTimer);deviceAlertTimer=null;
+    if(el('enableDeviceAlerts')){el('enableDeviceAlerts').disabled=true;el('testDeviceAlert').disabled=true;el('disableDeviceAlerts').disabled=true;el('deviceAlertStatus').textContent='Los avisos del teléfono están desactivados.';}
+}
+async function sendDeviceNotice(state,kind){
+    if(!deviceAlertsCurrent(state)||!deviceSupport()||Notification.permission!=='granted'||document.hidden)return false;
+    try{
+        const reg=await deviceRegistration();
+        if(!deviceAlertsCurrent(state)||document.hidden||Notification.permission!=='granted')return false;
+        await reg.showNotification('AntiGaspi Chile · TEST',{body:AntiGaspiNotifications.deviceMessage(kind),tag:'antigaspi-device-test',icon:new URL('./assets/ag-icon-192.png',location.href).href});
+        return deviceAlertsCurrent(state);
+    }catch(e){if(deviceAlertsCurrent(state))renderDeviceAlertControls('No se pudo mostrar el aviso. Revisa los permisos y vuelve a intentar.');return false;}
+}
+async function checkDeviceOrderAlerts(state,alerts){
+    if(!deviceAlertsCurrent(state)||document.hidden)return;
+    const fresh=state.tracker.orders(alerts);
+    if(fresh.length)await sendDeviceNotice(state,fresh.some(a=>a.kind==='pickup')?'pickup':'order');
+}
+async function checkDeviceNearbyAlerts(state,rows){
+    if(!deviceAlertsCurrent(state)||document.hidden)return;
+    if(state.tracker.nearby(rows).length)await sendDeviceNotice(state,'nearby');
+}
+function scheduleDeviceAlerts(state){
+    if(!deviceAlertsCurrent(state))return;
+    if(deviceAlertTimer!==null)clearTimeout(deviceAlertTimer);
+    deviceAlertTimer=setTimeout(()=>{deviceAlertTimer=null;void pollDeviceAlerts(state);},60000);
+}
+async function pollDeviceAlerts(state){
+    if(!deviceAlertsCurrent(state)||state.busy||document.hidden)return;
+    if(!deviceSupport()||Notification.permission!=='granted'){stopDeviceAlerts();renderDeviceAlertControls('Permiso de avisos retirado.');return;}
+    state.busy=true;
+    try{
+        // The notification screen already refreshes its own orders. Avoid duplicate requests there.
+        if(el('notifications').hidden){
+            const rows=await readNotificationOrders(state.context);
+            if(deviceAlertsCurrent(state))await checkDeviceOrderAlerts(state,AntiGaspiNotifications.orderAlerts(rows,state.context.profile.role));
+        }
+    }catch(e){/* Network errors must not create fake notifications. */}
+    finally{state.busy=false;if(deviceAlertsCurrent(state))scheduleDeviceAlerts(state);}
+}
+async function enableDeviceAlerts(){
+    const context=notificationContext;
+    if(!context||!deviceSupport()||deviceEnableBusy||deviceAlertsCurrent(deviceAlerts))return;
+    const run=++deviceEnableRun;
+    deviceEnableBusy=true;renderDeviceAlertControls('Solicitando permiso…');
+    try{
+        // Request synchronously from the click, before any network await.
+        const permission=await Notification.requestPermission();
+        if(run!==deviceEnableRun||context!==notificationContext||el('notifications').hidden)return;
+        assertCurrent(context.revision,context.user.id);
+        if(permission!=='granted'){renderDeviceAlertControls('Permiso no concedido. Puedes cambiarlo en los ajustes del navegador.');return;}
+        await deviceRegistration();
+        if(run!==deviceEnableRun||context!==notificationContext||el('notifications').hidden)return;
+        assertCurrent(context.revision,context.user.id);
+        const state={context,tracker:AntiGaspiNotifications.deviceTracker(),busy:false};
+        deviceAlerts=state;
+        if(!notificationBusy)await refreshNotifications();
+        if(!deviceAlertsCurrent(state))return;
+        renderDeviceAlertControls('Avisos activados durante esta sesión. Envía un aviso de prueba para comprobarlos.');
+        scheduleDeviceAlerts(state);
+    }catch(e){if(run===deviceEnableRun)renderDeviceAlertControls('No se pudieron activar los avisos. Abre la aplicación instalada y vuelve a intentar.');}
+    finally{if(run===deviceEnableRun){deviceEnableBusy=false;el('enableDeviceAlerts').disabled=!notificationContext||!deviceSupport()||deviceAlertsCurrent(deviceAlerts);}}
 }
 function bindNavigation(){
     const actions={offers:loadOffers,'signup-customer':()=>openSignup('customer'),
@@ -648,7 +736,7 @@ function bindNavigation(){
 }
 function init(){
     db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
-    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>{if(photoViewer?.dialog.open){closePhotoViewer(false);return;}restoreNavigation(event.state);});bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!el('notifications').hidden)refreshNotifications();});el('cityFilter').addEventListener('input',renderOfferResults);el('radiusFilter').addEventListener('change',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('radiusPanel').hidden=true;el('radiusFilter').value='0';el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);el('saleUnit').addEventListener('change',updateDiscountPreview);
+    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>{if(photoViewer?.dialog.open){closePhotoViewer(false);return;}restoreNavigation(event.state);});bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('enableDeviceAlerts').addEventListener('click',enableDeviceAlerts);el('disableDeviceAlerts').addEventListener('click',()=>{stopDeviceAlerts();renderDeviceAlertControls('Avisos desactivados.');});el('testDeviceAlert').addEventListener('click',async()=>{const state=deviceAlerts;if(await sendDeviceNotice(state,'test')&&deviceAlertsCurrent(state))renderDeviceAlertControls('Aviso de prueba enviado al teléfono.');});el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!el('notifications').hidden)refreshNotifications();if(deviceAlertsCurrent(deviceAlerts))void pollDeviceAlerts(deviceAlerts);}});el('cityFilter').addEventListener('input',renderOfferResults);el('radiusFilter').addEventListener('change',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('radiusPanel').hidden=true;el('radiusFilter').value='0';el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);el('saleUnit').addEventListener('change',updateDiscountPreview);
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname.replace(/index\.html$/,''),data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});
