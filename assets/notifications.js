@@ -15,8 +15,8 @@ const AntiGaspiNotifications=Object.freeze((()=>{
             if(o.status==='paid')out.push({id:o.id+':paid',kind:'paid',title:role==='merchant'?'Pedido pagado':'Pedido pagado',detail:title,at:created});
             if(o.status==='collected'&&recent)out.push({id:o.id+':collected',kind:'done',title:'Retiro registrado',detail:title,at:created});
             if(['cancelled','canceled','expired'].includes(o.status)&&recent)out.push({id:o.id+':'+o.status,kind:'closed',title:o.status==='expired'?'Reserva vencida':'Reserva cancelada',detail:title,at:created});
-            if(role==='customer'&&o.status==='paid'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end>now&&start<=now+2*HOUR&&end<=now+24*HOUR){
-                out.push({id:o.id+':pickup',kind:'pickup',title:start>now?'Se acerca tu retiro':'Retiro disponible ahora',detail:title,pickupEnd:end,at:end});
+            if(role==='customer'&&o.status==='paid'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end>now&&start<=now+2*HOUR){
+                out.push({id:o.id+(start>now?':pickup':':pickup-open'),kind:'pickup',title:start>now?'Se acerca tu retiro':'Retiro disponible ahora',detail:title,pickupEnd:end,at:end});
             }
             if(role==='customer'&&o.status==='paid'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end>now&&end<=now+30*60000){
                 out.push({id:o.id+':pickup-ending',kind:'pickup',title:'Tu retiro termina pronto',detail:title,pickupEnd:end,at:end});

@@ -42,3 +42,20 @@ test('OS notification text is generic and never uses user or order data',()=>{
  for(const kind of ['pickup','order','nearby','test'])assert.equal(typeof n.deviceMessage(kind),'string');
  assert.equal(n.deviceMessage({title:'SECRET',id:'123'}),n.deviceMessage('order'));
 });
+
+test('long pickup windows have an upcoming alert and a separate available-now alert exactly once per session',()=>{
+ const paid=order('paid',{offers:{title:'Pack',pickup_start:time(1),pickup_end:time(48)}});
+ const tracker=n.deviceTracker();
+ const before=n.orderAlerts([paid],'customer',now-2*3600000);
+ assert.deepEqual(tracker.orders(before),[]);
+ const upcoming=n.orderAlerts([paid],'customer',now);
+ assert.deepEqual(tracker.orders(upcoming).map(a=>a.id),[paid.id+':pickup']);
+ assert.equal(upcoming.find(a=>a.kind==='pickup').title,'Se acerca tu retiro');
+ assert.deepEqual(tracker.orders(upcoming),[]);
+ const open=n.orderAlerts([paid],'customer',now+3600000);
+ assert.deepEqual(tracker.orders(open).map(a=>a.id),[paid.id+':pickup-open']);
+ assert.equal(open.find(a=>a.kind==='pickup').title,'Retiro disponible ahora');
+ assert.deepEqual(tracker.orders(open),[]);
+ assert.ok(!n.orderAlerts([paid],'customer',now+48*3600000).some(a=>a.kind==='pickup'));
+ for(const s of ['pending','collected','cancelled'])assert.ok(!n.orderAlerts([{...paid,status:s}],'customer',now).some(a=>a.kind==='pickup'));
+});
