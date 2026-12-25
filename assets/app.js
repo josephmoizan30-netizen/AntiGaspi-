@@ -63,7 +63,7 @@ const SALE_UNITS=Object.freeze({pack:{price:'pack',singular:'pack',plural:'packs
 function saleUnit(value){return Object.prototype.hasOwnProperty.call(SALE_UNITS,value)?value:'pack';}
 function unitPriceLabel(value){return SALE_UNITS[saleUnit(value)].price;}
 function quantityLabel(n,value){const u=SALE_UNITS[saleUnit(value)];return String(n)+' '+(Number(n)===1?u.singular:u.plural);}
-function date(v){return new Date(v).toLocaleString('es-CL',{timeZone:'America/Santiago'});}
+function date(v){return new Date(v).toLocaleString('es-CL',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});}
 function savings(original,sale){const a=Number(original),b=Number(sale);return Number.isFinite(a)&&Number.isFinite(b)&&a>0&&b>0&&b<a?a-b:0;}
 function discount(a,b){const s=savings(a,b);return s>0?Math.round(s/Number(a)*100):0;}
 function renderPrices(parent,o){const s=savings(o.original_price,o.sale_price);if(s>0){const row=document.createElement('div');row.className='price-row';parent.appendChild(row);text(row,'span',money(o.original_price)+' / '+unitPriceLabel(o.sale_unit),'old');const p=discount(o.original_price,o.sale_price);if(p>0)text(row,'span','-'+p+' %','discount');}text(parent,'p',money(o.sale_price)+' / '+unitPriceLabel(o.sale_unit),'price');if(s>0)text(parent,'p','¡Ahorras '+money(s)+' por '+unitPriceLabel(o.sale_unit)+'!','savings');return s;}

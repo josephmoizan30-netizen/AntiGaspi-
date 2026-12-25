@@ -1,6 +1,7 @@
 'use strict';
 const {dbUrl, publicKey, uuid, withTimeout, paymentResultIsConsistent}=AntiGaspiSecurity;
 const el=id=>document.getElementById(id);
+function date(v){return new Date(v).toLocaleString('es-CL',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});}
 const paymentId=new URLSearchParams(location.search).get('payment_id');
 let db, busy=false, timer=null, lastStatus=null, authRevision=0, authUserId;
 function showResult(symbol,color,title,message,amount=null){
@@ -90,13 +91,13 @@ async function checkPayment(){
             case 'pending': {
                 const created=Date.parse(payment.created_at);
                 const eligible=Number.isFinite(created)?new Date(created+24*60*60*1000):null;
-                const review=eligible?' Si se comprueba el abandono, AntiGaspi podrá cerrar esta prueba a partir del '+eligible.toLocaleString('es-CL',{timeZone:'America/Santiago'})+' (hora de Chile continental) y liberar la reserva.':' Si se comprueba el abandono, AntiGaspi podrá cerrar esta prueba después de 24 horas y liberar la reserva.';
+                const review=eligible?' Si se comprueba el abandono, AntiGaspi podrá cerrar esta prueba a partir del '+date(eligible)+' (hora de Chile continental) y liberar la reserva.':' Si se comprueba el abandono, AntiGaspi podrá cerrar esta prueba después de 24 horas y liberar la reserva.';
                 showResult('…','warning','Pago pendiente',(outcome==='initialized'?'Webpay aún no confirma el pago. Si el formulario original sigue abierto y vigente, puedes terminarlo allí. Si se cerró o venció, no realices otro pago.':'Tu pago sigue pendiente de verificación. No realices otro pago.')+review,payment.amount);
                 break;
             }
             default:resetResult('Estado por verificar','Consulta tus pedidos. No realices otro pago.');
         }
-        el('last').textContent='Última consulta exitosa: '+new Date().toLocaleString('es-CL',{timeZone:'America/Santiago'})+' (Chile continental)';
+        el('last').textContent='Última consulta exitosa: '+date(new Date())+' (Chile continental)';
         if(lastStatus!=='pending')feedback('Estado actualizado.');
         else if(outcome==='unavailable')feedback('No se pudo consultar Webpay ahora. El pago seguirá en revisión; volveremos a intentar en 30 segundos.',true);
         else if(outcome==='throttled')feedback('Consulta reciente; volveremos a verificar Webpay en 30 segundos.');

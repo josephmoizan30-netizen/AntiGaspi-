@@ -2,7 +2,7 @@
 const db=window.supabase?.createClient('https://umubnryqnnsdifmhyjxu.supabase.co', 'sb_publishable_-RIBKO4rUvXOOaC8nN_ScQ_XuAjlxOB',{auth:{persistSession:false,detectSessionInUrl:false,autoRefreshToken:true,storageKey:'antigaspi-enterprise-session'}});
 const el=id=>document.getElementById(id);
 const money=x=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(x));
-const date=x=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'}).format(new Date(x));
+const date=x=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago',hourCycle:'h23'}).format(new Date(x));
 let revision=0,offset=0,rows=[],range=null,authorized=false;
 function msg(s){el('status').textContent=s;}
 function error(){msg('No se pudo completar la operación. Comprueba tu sesión y conexión.');}
