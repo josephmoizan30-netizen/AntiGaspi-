@@ -3,10 +3,10 @@ const db=window.supabase?.createClient('https://umubnryqnnsdifmhyjxu.supabase.co
 const el=id=>document.getElementById(id);
 const money=x=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(x));
 const date=x=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago',hourCycle:'h23'}).format(new Date(x));
-let revision=0,offset=0,rows=[],range=null,authorized=false;
+let revision=0,offset=0,rows=[],range=null,authorized=false,verificationLoad=0;
 function msg(s){el('status').textContent=s;}
 function error(){msg('No se pudo completar la operación. Comprueba tu sesión y conexión.');}
-function clear(){revision++;authorized=false;rows=[];range=null;offset=0;el('dashboard').hidden=true;el('report').hidden=true;el('login').hidden=false;for(const id of ['entries','businesses','settlements','commission','gross','merchant','sales','refunds','since','page','analyticsMetrics','analyticsDaily','analyticsCities','analyticsStatus'])el(id).replaceChildren();}
+function clear(){revision++;authorized=false;verificationLoad++;el('verificationList')?.replaceChildren();rows=[];range=null;offset=0;el('dashboard').hidden=true;el('report').hidden=true;el('login').hidden=false;for(const id of ['entries','businesses','settlements','commission','gross','merchant','sales','refunds','since','page','analyticsMetrics','analyticsDaily','analyticsCities','analyticsStatus'])el(id).replaceChildren();}
 function append(parent,tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;parent.append(n);return n;}
 function item(parent,title,detail){const node=append(parent,'article','','item');append(node,'div',title,'item-title');append(node,'div',detail,'item-detail');return node;}
 function empty(parent){append(parent,'p','Sin registros en este período.');}
@@ -16,7 +16,7 @@ async function load(reset=false){
  if(!authorized)return;
  if(reset){range={p_from:el('from').value,p_to:el('to').value};offset=0;}
  if(!range)return;
- const mine=++revision; el('report').hidden=true;el('analyticsContent').hidden=true;rows=[];msg('Cargando datos…');
+ const mine=++revision; el('verificationList')?.replaceChildren(); el('report').hidden=true;el('analyticsContent').hidden=true;rows=[];msg('Cargando datos…');
  try{
  const {data,error:err}=await db.rpc('enterprise_admin_report',{...range,p_offset:offset});
  if(mine!==revision)return;
@@ -29,7 +29,7 @@ async function load(reset=false){
  el('page').textContent=data.count? (offset+1)+'–'+(offset+rows.length)+' / '+data.count:'0';
  el('prev').disabled=offset===0;el('next').disabled=offset+50>=data.count;el('download').disabled=!rows.length;
  const businesses=el('businesses');businesses.replaceChildren();
- data.businesses.forEach(b=>{const n=item(businesses,b.name,(b.city||'')+' · '+(b.is_active?'Activo':'Inactivo'));const button=append(n,'button',b.is_active?'Desactivar':'Activar','secondary');button.type='button';button.addEventListener('click',async()=>{if(!authorized||!confirm((b.is_active?'Desactivar ':'Activar ')+b.name+' en TEST?'))return;button.disabled=true;const current=revision;try{const r=await db.rpc('enterprise_admin_business',{p_business:b.id,p_active:!b.is_active});if(current!==revision)return;if(r.error||r.data!==true)throw Error();await load();}catch{if(current===revision){error();button.disabled=false;}}});});
+ data.businesses.forEach(b=>{const n=item(businesses,b.name,(b.city||'')+' · '+(b.is_active?'Activo':'Inactivo'));const button=append(n,'button',b.is_active?'Desactivar':'Activar','secondary');button.type='button';button.addEventListener('click',async()=>{if(!authorized||!confirm((b.is_active?'Desactivar ':'Activar ')+b.name+' en TEST?'))return;button.disabled=true;const current=revision;try{const r=await db.rpc('enterprise_admin_business',{p_business:b.id,p_active:!b.is_active});if(current!==revision)return;if(r.error||r.data!==true){if(r.error?.message?.includes('expediente sanitario')){msg('Antes de activar, aprueba el expediente sanitario y tributario.');button.disabled=false;return;}throw Error();}await load();}catch{if(current===revision){error();button.disabled=false;}}});});
  if(!data.businesses.length)empty(businesses);
  const settlements=el('settlements');settlements.replaceChildren();data.settlements.forEach(s=>{const n=item(settlements,s.business_name,s.sales+' retiro(s) confirmado(s)');append(n,'strong',money(s.merchant));});if(!data.settlements.length)empty(settlements);
  el('since').textContent='Registro activo desde '+date(data.started_at)+'. No incluye pagos históricos.'; el('report').hidden=false;msg('');await loadAnalytics(mine,range);
@@ -61,3 +61,55 @@ async function loadAnalytics(mine,period){
   el('analyticsContent').hidden=false;status.textContent='';
  }catch{if(mine===revision&&authorized)status.textContent='Estadísticas no disponibles. El registro financiero sigue disponible.';}
 }
+
+const DOC_BUCKET='business-verification-test';
+async function loadVerifications(){
+ if(!authorized)return;
+ const mine=revision,request=++verificationLoad,root=el('verificationList');
+ const current=()=>authorized&&mine===revision&&request===verificationLoad&&root.isConnected;
+ root.replaceChildren();append(root,'p','Cargando expedientes…');
+ try{
+  const {data,error:err}=await db.from('business_verifications_test').select('id,rut,status,business_name,business_address,business_city,submitted_at,reviewed_at,review_note').eq('status',el('verificationFilter').value).order('submitted_at',{ascending:false}).limit(100);
+  if(!current())return;if(err)throw Error();root.replaceChildren();
+  if(!data.length){append(root,'p','No hay expedientes con este estado.');return;}
+  for(const d of data){
+   const node=item(root,d.business_name||'Comercio',d.business_address+' · '+d.business_city);
+   append(node,'p','RUT: '+d.rut+' · Enviado: '+date(d.submitted_at));
+   append(node,'p',({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[d.status]||'Estado desconocido');
+   if(d.review_note)append(node,'p','Observación: '+d.review_note);
+   const status=append(node,'p','');status.setAttribute('role','status');
+   for(const [slot,label] of [['sanitary','Resolución sanitaria'],['tax','Inicio de actividades']]){
+    const btn=append(node,'button','Descargar '+label,'secondary');btn.type='button';
+    btn.onclick=async()=>{if(!current())return;btn.disabled=true;try{
+     const {data:blob,error:downloadError}=await db.storage.from(DOC_BUCKET).download(d.id+'/'+slot);
+     if(!current())return;if(downloadError||!blob)throw Error();
+     const ext=({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'})[blob.type]||'bin';
+     const u=URL.createObjectURL(new Blob([blob],{type:'application/octet-stream'}));
+     const a=document.createElement('a');a.href=u;a.download='antigaspi-TEST-'+slot+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+     status.textContent='Descarga TEST solicitada. Revisa el archivo de forma segura y bórralo del dispositivo después.';
+    }catch{if(current())status.textContent='No se pudo descargar el documento.';}finally{btn.disabled=false;}};
+   }
+   if(d.status!=='pending')continue;
+   const noteLabel=append(node,'label','Observación (obligatoria al rechazar)');
+   const note=document.createElement('input');note.maxLength=500;note.autocomplete='off';noteLabel.append(note);
+   const checkLabel=append(node,'label','Confirmo que revisé ambos documentos y los datos del comercio.');
+   const check=document.createElement('input');check.type='checkbox';checkLabel.prepend(check);
+   const approve=append(node,'button','Aprobar expediente');approve.type='button';approve.disabled=true;
+   check.onchange=()=>{approve.disabled=!check.checked;};
+   const reject=append(node,'button','Rechazar expediente','secondary');reject.type='button';
+   async function review(accepted){
+    if(!current()||(accepted&&!check.checked))return;
+    if(!accepted&&!note.value.trim()){status.textContent='Indica el motivo del rechazo.';return;}
+    if(!confirm(accepted?'¿Aprobar este expediente TEST? No activa el comercio automáticamente.':'¿Rechazar este expediente TEST?'))return;
+    approve.disabled=true;reject.disabled=true;check.disabled=true;
+    try{
+     const r=await db.rpc('review_business_verification_test',{p_id:d.id,p_approve:accepted,p_note:note.value.trim()||null});
+     if(!current())return;if(r.error||r.data!==true)throw Error();await loadVerifications();
+    }catch{if(current()){status.textContent='No se pudo guardar la decisión. Comprueba los documentos y datos del comercio.';check.disabled=false;approve.disabled=!check.checked;reject.disabled=false;}}
+   }
+   approve.onclick=()=>review(true);reject.onclick=()=>review(false);
+  }
+ }catch{if(current()){root.replaceChildren();append(root,'p','No se pudieron consultar los expedientes.');}}
+}
+el('loadVerifications')?.addEventListener('click',loadVerifications);
+el('verificationFilter')?.addEventListener('change',loadVerifications);

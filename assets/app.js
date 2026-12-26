@@ -16,6 +16,7 @@ function show(page,mode='push',variant=''){
     const changed=page!==currentPage||variant!==currentVariant;
     if(currentPage==='offers'&&page!=='offers')cityDraft=val('cityFilter');
     if(changed){
+        document.querySelectorAll('[data-verification-panel]').forEach(p=>{if(p.previousElementSibling?.tagName==='BUTTON')p.previousElementSibling.disabled=false;p.remove();});
         navigationRevision++;
         // Clear any displayed or typed pickup credentials when leaving a screen.
         document.querySelectorAll('[data-pickup-code]').forEach(n=>{n.value='';if(n.readOnly)n.hidden=true;});
@@ -113,7 +114,7 @@ async function ownBusinesses(){
     assertCurrent(revision,user.id);
     return rows;
 }
-async function loadBusinesses(mode='push'){show('businesses',mode);const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');addBusinessLocation(c,b,revision);});}catch(e){list.textContent='';fail(e);}}
+async function loadBusinesses(mode='push'){show('businesses',mode);const list=el('businessList');list.textContent='Cargando...';try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!rows.length)text(list,'p','No tienes comercios registrados.');rows.forEach(b=>{const c=card(list);text(c,'h3',b.name);text(c,'p',b.description||'');text(c,'p',b.address+', '+b.city);text(c,'span',b.is_active?'Activo':'Pendiente de aprobación','status');addBusinessLocation(c,b,revision);addBusinessVerification(c,b,revision);});}catch(e){list.textContent='';fail(e);}}
 async function openOfferForm(mode='push'){show('publish',mode);if(!publishPhoto)publishPhoto=makePhotoPicker(el('offerPhotoPicker'));const select=el('offerBusiness');select.textContent='';el('publishButton').disabled=true;updateDiscountPreview();try{const revision=authRevision,rows=await ownBusinesses();assertCurrent(revision);rows.filter(b=>b.is_active).forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.name;select.appendChild(o);});el('publishButton').disabled=!select.options.length;if(!select.options.length)message('Necesitas un comercio aprobado para publicar ofertas.');}catch(e){fail(e);}}
 async function merchantOffers(mode='push'){show('myOffers',mode);const list=el('myOfferList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','Primero registra un comercio.');return;}const rows=result(await db.from('offers').select('id,business_id,title,description,original_price,sale_price,quantity,sale_unit,is_active,pickup_end,image_url').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!rows.length)text(list,'p','No tienes ofertas.');rows.forEach(o=>{const c=card(list);addOfferPhoto(c,o);text(c,'h3',o.title);text(c,'p',o.description||'');renderPrices(c,o);editOfferPhoto(c,o,revision);text(c,'p','Stock disponible: '+quantityLabel(o.quantity,o.sale_unit));text(c,'p','Retiro hasta: '+date(o.pickup_end));text(c,'span',o.is_active?'Activa':'Inactiva','status');const b=text(c,'button',o.is_active?'Desactivar oferta':'Activar oferta');b.onclick=async()=>{b.disabled=true;try{assertCurrent(revision);const owner=await identity('merchant');assertCurrent(revision,owner.user.id);result(await db.from('offers').update({is_active:!o.is_active}).eq('id',o.id).eq('business_id',o.business_id).select('id').single());assertCurrent(revision,owner.user.id);await merchantOffers();}catch(e){fail(e);}finally{b.disabled=false;}};});}catch(e){list.textContent='';fail(e);}}
 async function merchantOrders(sales,mode='push'){show('receivedOrders',mode,sales?'sales':'received');el('receivedTitle').textContent=sales?'Mis ventas':'Pedidos recibidos';const list=el('receivedList');list.textContent='Cargando...';try{const revision=authRevision,businesses=await ownBusinesses();assertCurrent(revision);list.textContent='';if(!businesses.length){text(list,'p','No tienes comercios.');return;}const offers=result(await db.from('offers').select('id,title').in('business_id',businesses.map(b=>b.id)));assertCurrent(revision);if(!offers.length){text(list,'p','No tienes ofertas.');return;}let q=db.from('orders').select('id,offer_id,quantity,sale_unit,total_amount,status,created_at').in('offer_id',offers.map(o=>o.id)).order('created_at',{ascending:false});if(sales)q=q.in('status',['paid','collected']);const rows=result(await q);assertCurrent(revision);if(sales){text(list,'h3','Pedidos pagados o retirados');text(list,'p',money(rows.reduce((s,o)=>s+Number(o.total_amount),0)),'price');text(list,'p','Monto de los pedidos mostrados. No es un saldo bancario. Incluye pruebas si existen.');}if(!rows.length)text(list,'p','No hay pedidos.');rows.forEach(o=>renderOrder(list,o,offers.find(f=>f.id===o.offer_id)?.title,sales?null:{revision,user:{id:authUserId},profile:{role:'merchant'}}));}catch(e){list.textContent='';fail(e);}}
@@ -771,4 +772,62 @@ function addInstallConfirmation(parent,context){
   finally{accept.disabled=false;remove.disabled=false;}
  }
  accept.addEventListener('click',()=>change(true));remove.addEventListener('click',()=>change(false));
+}
+
+/* Confidential merchant dossier – TEST only, never upload genuine personal documents here. */
+const VERIFY_BUCKET='business-verification-test',VERIFY_MAX=2097152;
+const VERIFY_LABEL={draft:'Borrador',pending:'Pendiente de revisión',approved:'Aprobado',rejected:'Rechazado',abandoned:'Anulado'};
+async function verificationMime(file){
+    if(!file||file.size<5||file.size>VERIFY_MAX)throw new UserError('Elige un PDF, JPG o PNG de hasta 2 MB.');
+    const a=new Uint8Array(await file.slice(0,8).arrayBuffer());
+    if(a[0]===37&&a[1]===80&&a[2]===68&&a[3]===70&&a[4]===45)return 'application/pdf';
+    if(a[0]===255&&a[1]===216&&a[2]===255)return 'image/jpeg';
+    if([137,80,78,71,13,10,26,10].every((v,i)=>a[i]===v))return 'image/png';
+    throw new UserError('Formato no válido. Usa PDF, JPG o PNG.');
+}
+function addBusinessVerification(parent,b,rev){
+    const trigger=text(parent,'button','Verificación del comercio');trigger.type='button';
+    trigger.onclick=()=>{
+        if(parent.querySelector('[data-verification-panel]'))return;
+        const panel=card(parent);panel.dataset.verificationPanel='';
+        trigger.disabled=true;
+        const route=navigationRevision;
+        const current=()=>{assertCurrent(rev);if(!panel.isConnected||currentPage!=='businesses'||route!==navigationRevision)throw new UserError('Vuelve a Mis comercios.');};
+        const display=async()=>{
+            current();panel.replaceChildren();
+            text(panel,'h3','Documentos del comercio · TEST');
+            text(panel,'p','No subas documentos reales ni datos personales durante las pruebas. PDF, JPG o PNG, hasta 2 MB por archivo.');
+            const status=text(panel,'p','Cargando expediente…');status.setAttribute('role','status');
+            const owner=await identity('merchant');assertCurrent(rev,owner.user.id);current();
+            const rows=result(await db.from('business_verifications_test').select('id,rut,status,review_note,created_at').eq('business_id',b.id).order('created_at',{ascending:false}).limit(1));
+            current();const d=rows[0];
+            status.textContent=d?'Estado: '+(VERIFY_LABEL[d.status]||'Desconocido'):'Sin expediente';
+            if(d?.review_note)text(panel,'p','Observación: '+d.review_note);
+            if(d?.status==='pending'||d?.status==='approved'){text(panel,'p',d.status==='pending'?'Un administrador revisará los documentos.':'Expediente aprobado. La activación del comercio es un paso separado.');return;}
+            if(!d||['rejected','abandoned'].includes(d.status)){
+                const label=text(panel,'label','RUT del comercio (ficticio en TEST)');
+                const input=document.createElement('input');input.placeholder='12345678-5';input.autocomplete='off';input.maxLength=12;label.appendChild(input);
+                const start=text(panel,'button','Crear expediente');start.type='button';
+                start.onclick=async()=>{start.disabled=true;try{current();const rut=input.value.trim().replaceAll('.','').toUpperCase();if(!/^[0-9]{7,8}-[0-9K]$/.test(rut))throw new UserError('RUT inválido. Formato: 12345678-5.');result(await db.rpc('start_business_verification_test',{p_business:b.id,p_rut:rut}));current();await display();}catch(e){if(panel.isConnected)status.textContent=errorMessage(e);}finally{start.disabled=false;}};
+                return;
+            }
+            const bucket=db.storage.from(VERIFY_BUCKET);
+            const listed=result(await bucket.list(d.id,{limit:10}));current();
+            const found=new Set(listed.map(f=>f.name));
+            const slots=[['sanitary','Resolución sanitaria'],['tax','Inicio de actividades (SII)']];
+            for(const [slot,label] of slots){
+                const group=card(panel);text(group,'h3',label);
+                if(found.has(slot)){text(group,'p','Documento recibido. No se puede reemplazar.');continue;}
+                const field=text(group,'label','Selecciona un documento TEST');
+                const input=document.createElement('input');input.type='file';input.accept='application/pdf,image/jpeg,image/png';field.appendChild(input);
+                const upload=text(group,'button','Subir documento');upload.type='button';
+                upload.onclick=async()=>{upload.disabled=true;try{current();const file=input.files[0],mime=await verificationMime(file);current();result(await bucket.upload(d.id+'/'+slot,file,{contentType:mime,upsert:false,cacheControl:'0'}));current();await display();}catch(e){if(panel.isConnected)status.textContent='No se pudo subir. '+errorMessage(e)+' Puedes volver a abrir el expediente para verificar.';}finally{upload.disabled=false;}};
+            }
+            const send=text(panel,'button','Enviar para revisión');send.type='button';send.disabled=!slots.every(([key])=>found.has(key));
+            send.onclick=async()=>{send.disabled=true;try{current();result(await db.rpc('submit_business_verification_test',{p_id:d.id,p_abandon:false}));current();await display();}catch(e){if(panel.isConnected)status.textContent='No se pudo enviar. Comprueba los dos documentos.';send.disabled=false;}};
+            const abandon=text(panel,'button','Anular borrador');abandon.type='button';
+            abandon.onclick=async()=>{if(!confirm('¿Anular el borrador TEST? Los archivos quedan bloqueados.'))return;abandon.disabled=true;try{current();result(await db.rpc('submit_business_verification_test',{p_id:d.id,p_abandon:true}));current();await display();}catch(e){if(panel.isConnected)status.textContent=errorMessage(e);abandon.disabled=false;}};
+        };
+        display().catch(()=>{if(panel.isConnected){panel.replaceChildren();text(panel,'p','No se pudo consultar el expediente. Vuelve a intentarlo.');trigger.disabled=false;panel.remove();message('Verificación no disponible. Revisa tu conexión.');}});
+    };
 }
