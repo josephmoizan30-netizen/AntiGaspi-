@@ -20,7 +20,7 @@ before(async()=>{
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
 });
 after(async()=>{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));});
-async function mobile(t,width=360){
+async function mobile(t,width=360,initialPath='/index.html'){
   const context=await browser.newContext({viewport:{width,height:800},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:'America/Santiago',locale:'es-CL',geolocation:{latitude:-33.44,longitude:-70.65},permissions:['geolocation']});
   t.after(()=>context.close());
   const page=await context.newPage(),unexpected=[],errors=[],webpay=[];
@@ -50,7 +50,9 @@ async function mobile(t,width=360){
     if(u.origin==='https://tile.openstreetmap.org')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNpkAAAAASUVORK5CYII=','base64')});
     unexpected.push(r.url());return route.abort();
   });
-  await page.goto(origin+'/index.html');await page.locator('#home').waitFor();
+  await page.goto(origin+initialPath);
+  if(initialPath.startsWith('/enterprise/'))return {page,unexpected,errors,webpay};
+  await page.locator('#home').waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile horizontal overflow');
   assert.equal(await page.locator('.hero-photos img').count(),2);
   assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('img')).every(i=>i.complete&&i.naturalWidth>0)),true,'brand and illustration assets load');
@@ -339,19 +341,35 @@ test('installation confirmation is voluntary, authenticated, and removable',asyn
  assert.equal((await state(p)).installConfirmed,false);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
 test('independent enterprise PWA restricts analytics to authorized account and preserves financial report',async t=>{
- const {page:p,unexpected,errors}=await mobile(t);
- await p.goto(origin+'/enterprise/');await p.locator('#login').waitFor();
+ const {page:p,unexpected,errors}=await mobile(t,360,'/enterprise/#verificaciones');
+ await p.locator('#login').waitFor();
  assert.equal(await p.locator('link[rel=manifest]').getAttribute('href'),'./manifest.webmanifest?v=pwa-2');
  const sign=async email=>{await p.locator('#email').fill(email);await p.locator('#password').fill('TestPassword123!');await p.getByRole('button',{name:'Entrar al panel'}).click();};
+ const visible=()=>p.locator('[data-enterprise-view]:visible');
+ const open=async id=>{await p.locator('[data-view-link="'+id+'"]').click();await p.locator('#view-'+id).waitFor();assert.equal(await visible().count(),1);};
+ const home=async()=>{await p.locator('#backToMenu').click();await p.locator('#view-inicio').waitFor();};
  await sign('cliente@example.invalid');await contains(p,'#status','no tiene acceso');
- assert.equal(await p.locator('#analyticsContent').isVisible(),false);
- await sign('comerciante@example.invalid');await p.locator('#analyticsContent').waitFor({state:'visible'});
- await contains(p,'#analyticsMetrics','Cuentas con instalación confirmada');
- await contains(p,'#analyticsCities','Santiago');
- await contains(p,'#commission','1.350');
- assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(await visible().count(),0);
+ await sign('comerciante@example.invalid');await p.locator('#view-inicio').waitFor();
+ assert.equal(await visible().count(),1);assert.equal(await p.locator('.menu-card').count(),10);
+ await contains(p,'#homeCommission','1.350');
+ for(const id of ['finanzas','estadisticas','comercios','verificaciones','comisiones','transacciones','liquidaciones','usuarios','instalaciones','configuracion']){
+  await open(id);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow: '+id);
+  if(id==='finanzas')await contains(p,'#gross','9.000');
+  if(id==='comisiones'){await contains(p,'#commission','1.350');await contains(p,'#merchant','7.650');}
+  if(id==='estadisticas')await contains(p,'#analyticsCities','Santiago');
+  if(id==='usuarios')await contains(p,'#accountMetrics','Cuentas registradas');
+  if(id==='instalaciones')await contains(p,'#installationMetrics','Cuentas con instalación confirmada');
+  if(id==='verificaciones')await contains(p,'#verificationList','No hay expedientes');
+  if(id==='configuracion')assert.equal(await p.locator('#enterpriseInstall').isVisible(),true);
+  await home();
+ }
+ await open('usuarios');await p.goBack();await p.locator('#view-inicio').waitFor();assert.equal(await visible().count(),1);
+ await p.goForward();await p.locator('#view-usuarios').waitFor();
  await p.getByRole('button',{name:'Salir',exact:true}).click();
- await p.locator('#login').waitFor();assert.equal(await p.locator('#analyticsContent').isVisible(),false);assert.equal(await p.locator('#analyticsMetrics').textContent(),'');
+ await p.locator('#login').waitFor();assert.equal(await visible().count(),0);
+ for(const id of ['analyticsMetrics','accountMetrics','installationMetrics','analyticsDaily','verificationList','homeCommission'])assert.equal(await p.locator('#'+id).textContent(),'');
+ await p.goBack();assert.equal(await visible().count(),0);
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
 

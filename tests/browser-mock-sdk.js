@@ -12,7 +12,7 @@
   function lookup(table){return table==='profiles'?profiles:state[table]||[];}
   function query(table){
     const filters=[];let op='select',payload,single=false,columns='';
-    const q={select(c){columns=c;return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},in(k,v){filters.push(r=>v.includes(r[k]));return q;},gt(k,v){filters.push(r=>r[k]>v);return q;},order(){return q;},abortSignal(){return q;},single(){single=true;return q;},maybeSingle(){single=true;return q;},insert(v){op='insert';payload=v;return q;},update(v){op='update';payload=v;return q;},
+    const q={select(c){columns=c;return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},in(k,v){filters.push(r=>v.includes(r[k]));return q;},gt(k,v){filters.push(r=>r[k]>v);return q;},order(){return q;},limit(){return q;},abortSignal(){return q;},single(){single=true;return q;},maybeSingle(){single=true;return q;},insert(v){op='insert';payload=v;return q;},update(v){op='update';payload=v;return q;},
       then(resolve,reject){return Promise.resolve().then(()=>{
         state.calls.push({table,op});
         let rows=lookup(table);
