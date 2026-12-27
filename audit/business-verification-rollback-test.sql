@@ -1,7 +1,7 @@
 -- TEST only; runs a disposable fixture inside a rolled-back subtransaction.
 -- Uses storage metadata fixtures, NOT actual file uploads. Never run against production.
 do $$
-declare m uuid; a uuid; outsider uuid; b uuid:=gen_random_uuid(); d uuid; n int;
+declare m uuid; a uuid; outsider uuid; b uuid:=gen_random_uuid(); d uuid; d2 uuid; n int;
 begin
  select user_id into strict a from antigaspi_admin_private.admins limit 1;
  select id into strict m from public.profiles where role='merchant' order by (id=a) limit 1;
@@ -51,7 +51,29 @@ begin
   if n<>1 then raise exception 'admin cannot read pending'; end if;
   select count(*) into n from storage.objects where bucket_id='business-verification-test' and name in(d::text||'/sanitary',d::text||'/tax');
   if n<>2 then raise exception 'admin cannot read docs'; end if;
-  perform public.review_business_verification_test(d,true,'TEST');
+  begin
+   perform public.review_business_verification_test(d,false,' ');
+   raise exception 'empty rejection allowed' using errcode='ZX001';
+  exception when raise_exception then
+   if sqlerrm<>'Decisión inválida' then raise; end if;
+  end;
+  perform public.review_business_verification_test(d,false,'TEST: documento ilegible');
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',m::text,true);
+  execute 'set local role authenticated';
+  if not exists(select 1 from public.business_verifications_test where id=d and status='rejected' and review_note='TEST: documento ilegible') then raise exception 'reason not visible'; end if;
+  d2:=public.start_business_verification_test(b,'12345678-5');
+  if d2=d then raise exception 'new dossier reused rejected id'; end if;
+  insert into storage.objects(bucket_id,name) values('business-verification-test',d2::text||'/sanitary'),('business-verification-test',d2::text||'/tax');
+  perform public.submit_business_verification_test(d2,false);
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  execute 'set local role authenticated';
+  perform public.review_business_verification_test(d2,true,'TEST');
+  execute 'reset role';
+  if exists(select 1 from public.businesses where id=b and is_active) then raise exception 'approval auto-activated business'; end if;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  execute 'set local role authenticated';
   perform public.enterprise_admin_business(b,true);
   execute 'reset role';
   if not exists(select 1 from public.businesses where id=b and is_active) then raise exception 'activation failed'; end if;
