@@ -3,10 +3,10 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const html=fs.readFileSync('enterprise/index.html','utf8'), js=fs.readFileSync('assets/enterprise.js','utf8');
-test('Enterprise has ten independent authenticated views and a private home screen',()=>{
+test('Enterprise has eleven independent authenticated views and a private home screen',()=>{
  const links=[...html.matchAll(/data-view-link="([^"]+)"/g)].map(m=>m[1]);
  const screens=[...html.matchAll(/data-enterprise-view="([^"]+)" id="view-([^"]+)"( hidden)?/g)];
- assert.equal(links.length,10);assert.equal(new Set(links).size,10);
+ assert.equal(links.length,11);assert.equal(new Set(links).size,11);
  assert.deepEqual(screens.map(x=>x[1]),['inicio',...screens.filter(x=>x[1]!=='inicio').map(x=>x[1])]);
  assert.deepEqual(screens.slice(1).map(x=>x[1]).sort(),links.slice().sort());
  for(const m of screens){assert.equal(m[1],m[2]);assert.equal(Boolean(m[3]),m[1]!=='inicio');}

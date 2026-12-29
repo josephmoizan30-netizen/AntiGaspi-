@@ -35,3 +35,6 @@ Para el retiro, el cliente muestra su código único de un pedido pagado TEST; e
 ## Modalidades de venta (TEST)
 
 Las ofertas admiten `pack` (por defecto para ofertas anteriores), `kg` (kilos enteros) y `unit` (unidades enteras). Cada precio es por la modalidad elegida; el servidor conserva la unidad en el pedido, calcula el total CLP y descuenta/restaura el stock de forma transaccional. No se admiten fracciones de kg en esta versión. Desplegar primero `supabase/migrations-drafts/sale-units-test.sql`. Los clientes antiguos solo pueden reservar packs.
+
+## Centro de Comunicaciones (TEST)
+En Enterprise, prepara campañas para comerciantes, comerciantes aprobados o clientes. La vista previa y confirmación son obligatorias en la interfaz. El historial privado conserva hasta 50 registros visibles por cuenta; las fechas se interpretan en America/Santiago. El estado de fecha cumplida es solo informativo. Se pueden cancelar programaciones futuras. No existe emisor, cola, cron, destinatarios reales ni Web Push; ninguna campaña puede enviar mensajes. Aplicar primero `supabase/migrations-drafts/communication-campaigns-test.sql`. No introducir datos personales.

@@ -2,7 +2,7 @@
 (() => {
   const ids = { customer:'10000000-0000-4000-8000-000000000001', merchant:'10000000-0000-4000-8000-000000000002', business:'20000000-0000-4000-8000-000000000001', offer:'30000000-0000-4000-8000-000000000001', order:'40000000-0000-4000-8000-000000000001', payment:'50000000-0000-4000-8000-000000000001' };
   const now = Date.now();
-  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',latitude:-33.45,longitude:-70.66,is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,created_at:new Date(now-3600000).toISOString(),pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], calls:[] };
+  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',latitude:-33.45,longitude:-70.66,is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,created_at:new Date(now-3600000).toISOString(),pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], communication_campaigns_test:[], calls:[] };
   const profiles = [{id:ids.customer,full_name:'Cliente TEST',role:'customer',email:'cliente@example.invalid'},{id:ids.merchant,full_name:'Comerciante TEST',role:'merchant',email:'comerciante@example.invalid'}];
   const result = (data,error=null) => ({data,error});
   const error = () => result(null,{message:'Mock operation denied'});
@@ -16,6 +16,12 @@
       then(resolve,reject){return Promise.resolve().then(()=>{
         state.calls.push({table,op});
         let rows=lookup(table);
+        if(table==='communication_campaigns_test'){
+          if(state.user?.id!==ids.merchant)return error();
+          if(op==='insert'){if(rows.some(x=>x.id===payload.id))return error();rows.push({...payload,created_at:new Date().toISOString(),scheduled_at:payload.scheduled_local?new Date(payload.scheduled_local).toISOString():null,cancelled:false});return result(null);}
+          if(op==='update'){const matches=rows.filter(r=>filters.every(f=>f(r))&&!r.cancelled&&Date.parse(r.scheduled_at)>Date.now());matches.forEach(r=>r.cancelled=true);return result(matches);}
+          return result(rows.slice().reverse());
+        }
         if(table==='offers')rows=rows.filter(r=>state.user?.id===ids.merchant||r.is_active&&r.quantity>0&&Date.parse(r.pickup_end)>Date.now()&&state.businesses.some(b=>b.id===r.business_id&&b.is_active));
         // Joined values consulted by the frontend are flattened for filtering.
         const decorate=r=>table==='offers'?{...r,businesses:state.businesses.find(b=>b.id===r.business_id),'businesses.is_active':state.businesses.find(b=>b.id===r.business_id)?.is_active}:table==='orders'?{...r,offers:state.offers.find(o=>o.id===r.offer_id)||null}:table==='payments'?{...r,orders:state.orders.find(o=>o.id===r.order_id),'orders.customer_id':state.orders.find(o=>o.id===r.order_id)?.customer_id}:r;

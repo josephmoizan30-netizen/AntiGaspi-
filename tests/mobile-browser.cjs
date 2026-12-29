@@ -351,9 +351,9 @@ test('independent enterprise PWA restricts analytics to authorized account and p
  await sign('cliente@example.invalid');await contains(p,'#status','no tiene acceso');
  assert.equal(await visible().count(),0);
  await sign('comerciante@example.invalid');await p.locator('#view-inicio').waitFor();
- assert.equal(await visible().count(),1);assert.equal(await p.locator('.menu-card').count(),10);
+ assert.equal(await visible().count(),1);assert.equal(await p.locator('.menu-card').count(),11);
  await contains(p,'#homeCommission','1.350');
- for(const id of ['finanzas','estadisticas','comercios','verificaciones','comisiones','transacciones','liquidaciones','usuarios','instalaciones','configuracion']){
+ for(const id of ['finanzas','estadisticas','comercios','verificaciones','comisiones','transacciones','liquidaciones','usuarios','instalaciones','comunicaciones','configuracion']){
   await open(id);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow: '+id);
   if(id==='finanzas')await contains(p,'#gross','9.000');
   if(id==='comisiones'){await contains(p,'#commission','1.350');await contains(p,'#merchant','7.650');}
@@ -361,10 +361,18 @@ test('independent enterprise PWA restricts analytics to authorized account and p
   if(id==='usuarios')await contains(p,'#accountMetrics','Cuentas registradas');
   if(id==='instalaciones')await contains(p,'#installationMetrics','Cuentas con instalación confirmada');
   if(id==='verificaciones')await contains(p,'#verificationList','No hay expedientes');
+  if(id==='comunicaciones')await contains(p,'#commHistory','No hay simulaciones');
   if(id==='configuracion')assert.equal(await p.locator('#enterpriseInstall').isVisible(),true);
   await home();
  }
- await open('usuarios');await p.goBack();await p.locator('#view-inicio').waitFor();assert.equal(await visible().count(),1);
+ await open('comunicaciones');
+ await p.locator('#commTemplate').selectOption('launch');await p.locator('#commForm button').click();
+ await contains(p,'#commPreviewTitle','Llegó el gran día');assert.equal((await state(p)).communication_campaigns_test.length,0);
+ await p.locator('#commConfirm').click();await contains(p,'#commHistory','Simulación registrada');assert.equal((await state(p)).communication_campaigns_test.length,1);
+ await p.locator('#commTemplate').selectOption('reminder');await p.locator('#commWhen').selectOption('later');
+ const future=new Date(Date.now()+86400000);await p.locator('#commDate').fill(future.toISOString().slice(0,16));await p.locator('#commForm button').click();await p.locator('#commConfirm').click();await contains(p,'#commHistory','Programada (TEST)');
+ await p.locator('#commHistory').getByRole('button',{name:'Cancelar programación'}).click();await contains(p,'#commHistory','Cancelada');
+ await home();await open('usuarios');await p.goBack();await p.locator('#view-inicio').waitFor();assert.equal(await visible().count(),1);
  await p.goForward();await p.locator('#view-usuarios').waitFor();
  await p.getByRole('button',{name:'Salir',exact:true}).click();
  await p.locator('#login').waitFor();assert.equal(await visible().count(),0);

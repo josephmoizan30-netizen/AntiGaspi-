@@ -4,11 +4,12 @@ const el=id=>document.getElementById(id);
 const money=x=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(x));
 const date=x=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago',hourCycle:'h23'}).format(new Date(x));
 let revision=0,offset=0,rows=[],range=null,authorized=false,verificationLoad=0,activeView='inicio';
-const VIEW_TITLES=Object.freeze({inicio:'Inicio',finanzas:'Resumen financiero',comisiones:'Comisiones',estadisticas:'Estadísticas',comercios:'Comercios',verificaciones:'Verificaciones',transacciones:'Transacciones',liquidaciones:'Liquidaciones',usuarios:'Usuarios',instalaciones:'Instalaciones',configuracion:'Configuración'});
+const VIEW_TITLES=Object.freeze({inicio:'Inicio',finanzas:'Resumen financiero',comisiones:'Comisiones',estadisticas:'Estadísticas',comercios:'Comercios',verificaciones:'Verificaciones',transacciones:'Transacciones',liquidaciones:'Liquidaciones',usuarios:'Usuarios',instalaciones:'Instalaciones',comunicaciones:'Centro de Comunicaciones',configuracion:'Configuración'});
 const PERIOD_VIEWS=new Set(['finanzas','comisiones','estadisticas','transacciones','liquidaciones','usuarios','instalaciones']);
 function showView(requested,mode='push',focus=true){
  const view=authorized&&Object.hasOwn(VIEW_TITLES,requested)?requested:'inicio';
  if(activeView==='verificaciones'&&view!==activeView){verificationLoad++;el('verificationList').replaceChildren();}
+ if(activeView==='comunicaciones'&&view!==activeView)clearCommunications();
  activeView=view;for(const panel of document.querySelectorAll('[data-enterprise-view]'))panel.hidden=panel.dataset.enterpriseView!==view;
  el('viewTitle').textContent=VIEW_TITLES[view];el('viewNavigation').hidden=!authorized||view==='inicio';el('filters').hidden=!authorized||!PERIOD_VIEWS.has(view);
  const target=location.pathname+location.search+(authorized&&view!=='inicio'?'#'+view:'');
@@ -16,6 +17,7 @@ function showView(requested,mode='push',focus=true){
  else if(mode==='replace')history.replaceState({enterpriseView:view},'',target);
  if(authorized&&focus){window.scrollTo(0,0);el('viewTitle').focus({preventScroll:true});}
  if(authorized&&view==='verificaciones'&&!el('report').hidden)void loadVerifications();
+ if(authorized&&view==='comunicaciones'&&!el('report').hidden)void loadCommunications();
 }
 for(const button of document.querySelectorAll('[data-view-link]'))button.addEventListener('click',()=>showView(button.dataset.viewLink));
 el('backToMenu').addEventListener('click',()=>showView('inicio'));
@@ -24,7 +26,7 @@ document.querySelector('.brand').addEventListener('click',e=>{if(authorized){e.p
 function analyticsStatus(value){el('analyticsStatus').textContent=value;for(const n of document.querySelectorAll('[data-analytics-status]'))n.textContent=value;}
 function msg(s){el('status').textContent=s;}
 function error(){msg('No se pudo completar la operación. Comprueba tu sesión y conexión.');}
-function clear(){revision++;authorized=false;verificationLoad++;el('verificationList')?.replaceChildren();rows=[];range=null;offset=0;el('dashboard').hidden=true;el('report').hidden=true;el('retryReport').hidden=true;el('login').hidden=false;el('analyticsContent').hidden=true;el('installBeforeLogin').append(el('enterpriseInstall'));showView('inicio','replace',false);analyticsStatus('');for(const id of ['homeCommission','accountMetrics','installationMetrics','entries','businesses','settlements','commission','gross','merchant','sales','refunds','since','page','analyticsMetrics','analyticsDaily','analyticsCities','analyticsStatus'])el(id).replaceChildren();}
+function clear(){clearCommunications();revision++;authorized=false;verificationLoad++;el('verificationList')?.replaceChildren();rows=[];range=null;offset=0;el('dashboard').hidden=true;el('report').hidden=true;el('retryReport').hidden=true;el('login').hidden=false;el('analyticsContent').hidden=true;el('installBeforeLogin').append(el('enterpriseInstall'));showView('inicio','replace',false);analyticsStatus('');for(const id of ['homeCommission','accountMetrics','installationMetrics','entries','businesses','settlements','commission','gross','merchant','sales','refunds','since','page','analyticsMetrics','analyticsDaily','analyticsCities','analyticsStatus'])el(id).replaceChildren();}
 function append(parent,tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;parent.append(n);return n;}
 function item(parent,title,detail){const node=append(parent,'article','','item');append(node,'div',title,'item-title');append(node,'div',detail,'item-detail');return node;}
 function empty(parent){append(parent,'p','Sin registros en este período.');}
@@ -132,3 +134,39 @@ async function loadVerifications(){
 }
 el('loadVerifications')?.addEventListener('click',loadVerifications);
 el('verificationFilter')?.addEventListener('change',loadVerifications);
+
+const COMM_TABLE='communication_campaigns_test';
+const COMM_LABELS=Object.freeze({merchants:'Todos los comerciantes',approved_merchants:'Comerciantes aprobados',customers:'Clientes'});
+const COMM_TEMPLATES=Object.freeze({launch:['approved_merchants','¡Llegó el gran día!','Prepara y publica tus packs para el lanzamiento. Come rico, paga menos y evita el desperdicio.'],reminder:['approved_merchants','Recuerda publicar tus ofertas','Revisa tus excedentes, stock y horarios de retiro antes de publicar.'],promo:['customers','¡Descubre AntiGaspi Chile!','Encuentra packs de alimentos a precios convenientes y retíralos en el comercio.']});
+let commGeneration=0,commDraft=null,commBusy=false;
+const commActive=()=>authorized&&activeView==='comunicaciones';
+function clearCommunications(){commGeneration++;commDraft=null;commBusy=false;el('commForm').reset();el('commTemplate').value='';el('commForm').hidden=false;el('commPreview').hidden=true;el('commSchedule').hidden=true;el('commDate').required=false;el('commConfirm').disabled=false;el('commEdit').disabled=false;for(const id of ['commPreviewTitle','commPreviewBody','commPreviewMeta','commStatus','commHistory'])el(id).replaceChildren();}
+function commStatus(s){el('commStatus').textContent=s;}
+function commSchedule(){const later=el('commWhen').value==='later';el('commSchedule').hidden=!later;el('commDate').required=later;if(!later)el('commDate').value='';}
+el('commWhen').addEventListener('change',commSchedule);
+el('commTemplate').addEventListener('change',()=>{if(!commActive()||commBusy)return;const t=COMM_TEMPLATES[el('commTemplate').value];if(t){el('commAudience').value=t[0];el('commTitle').value=t[1];el('commBody').value=t[2];}});
+el('commForm').addEventListener('submit',e=>{e.preventDefault();if(!commActive()||commBusy)return;
+ const audience=el('commAudience').value,title=el('commTitle').value.trim(),body=el('commBody').value.trim(),scheduled_local=el('commWhen').value==='later'?el('commDate').value:null;
+ if(!Object.hasOwn(COMM_LABELS,audience)||!title||title.length>100||!body||body.length>500||(el('commWhen').value==='later'&&!scheduled_local)){commStatus('Completa todos los campos.');return;}
+ commDraft={id:crypto.randomUUID(),audience,title,body,scheduled_local};
+ el('commPreviewTitle').textContent=title;el('commPreviewBody').textContent=body;el('commPreviewMeta').textContent=COMM_LABELS[audience]+' · '+(scheduled_local?scheduled_local.replace('T',' ')+' (Santiago)':'Ahora')+' · Ningún envío real';
+ el('commForm').hidden=true;el('commPreview').hidden=false;commStatus('');
+});
+el('commEdit').addEventListener('click',()=>{if(!commActive()||commBusy)return;commDraft=null;el('commPreview').hidden=true;el('commForm').hidden=false;});
+el('commConfirm').addEventListener('click',async()=>{if(!commActive()||!commDraft||commBusy)return;if(!confirm('¿Registrar esta simulación TEST? No se enviará ningún aviso real.'))return;
+ const gen=commGeneration;commBusy=true;el('commConfirm').disabled=true;el('commEdit').disabled=true;
+ try{const r=await db.from(COMM_TABLE).insert(commDraft);if(!commActive()||gen!==commGeneration)return;if(r.error)throw Error();
+ commDraft=null;el('commForm').reset();el('commTemplate').value='';commSchedule();el('commPreview').hidden=true;el('commForm').hidden=false;commStatus('Simulación TEST registrada. Ningún mensaje enviado.');await loadCommunications();
+ }catch{if(commActive()&&gen===commGeneration)commStatus('No se confirmó el registro. Revisa el historial y la fecha (debe ser futura y dentro de 365 días) antes de reintentar.');}
+ finally{if(gen===commGeneration){commBusy=false;el('commConfirm').disabled=false;el('commEdit').disabled=false;}}
+});
+async function loadCommunications(){if(!commActive())return;const gen=commGeneration,root=el('commHistory');root.replaceChildren();append(root,'p','Cargando historial…');
+ try{const r=await db.from(COMM_TABLE).select('id,audience,title,body,scheduled_at,created_at,cancelled').order('created_at',{ascending:false}).limit(50);
+ if(!commActive()||gen!==commGeneration)return;if(r.error)throw Error();root.replaceChildren();if(!r.data.length){append(root,'p','No hay simulaciones registradas.');return;}
+ for(const x of r.data){const future=x.scheduled_at&&new Date(x.scheduled_at).getTime()>Date.now();
+ const state=x.cancelled?'Cancelada':future?'Programada (TEST)':x.scheduled_at?'Fecha cumplida (sin envío)':'Simulación registrada (sin envío)';
+ const n=item(root,x.title,COMM_LABELS[x.audience]+' · '+state);append(n,'p',x.body,'comm-message');append(n,'small','Registro: '+date(x.created_at)+(x.scheduled_at?' · Programada: '+date(x.scheduled_at):''));
+ if(future&&!x.cancelled){const b=append(n,'button','Cancelar programación','secondary');b.type='button';b.onclick=async()=>{if(!commActive()||gen!==commGeneration||b.disabled||!confirm('¿Cancelar esta programación TEST?'))return;b.disabled=true;try{const res=await db.from(COMM_TABLE).update({cancelled:true}).eq('id',x.id).select('id');if(!commActive()||gen!==commGeneration)return;if(res.error||res.data?.length!==1)throw Error();commStatus('Programación cancelada.');await loadCommunications();}catch{if(commActive()&&gen===commGeneration){commStatus('No se pudo cancelar. Actualiza el historial.');b.disabled=false;}}};}
+ }}catch{if(commActive()&&gen===commGeneration){root.replaceChildren();append(root,'p','Historial no disponible. Comprueba la conexión y vuelve a intentar.');}}
+}
+el('commRefresh').addEventListener('click',loadCommunications);
