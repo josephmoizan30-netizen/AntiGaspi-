@@ -100,3 +100,8 @@ test('help is public, read-only, TEST-labelled and has no third-party requests o
     assert.doesNotMatch(s,/<script\b|<form\b|<input\b|\b(?:src|href)="https?:/i);
     assert.match(s,/href="\.\/index\.html"/);
 });
+
+test('approved public slogan and private Enterprise referrer policy',()=>{
+    assert.match(read('index.html'),/<p class="hero-note">Come rico, paga menos y evita el desperdicio\.<\/p>/);
+    assert.match(read('enterprise/index.html'),/<meta name="referrer" content="no-referrer">/);
+});
