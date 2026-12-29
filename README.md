@@ -38,3 +38,6 @@ Las ofertas admiten `pack` (por defecto para ofertas anteriores), `kg` (kilos en
 
 ## Centro de Comunicaciones (TEST)
 En Enterprise, prepara campañas para comerciantes, comerciantes aprobados o clientes. La vista previa y confirmación son obligatorias en la interfaz. El historial privado conserva hasta 50 registros visibles por cuenta; las fechas se interpretan en America/Santiago. El estado de fecha cumplida es solo informativo. Se pueden cancelar programaciones futuras. No existe emisor, cola, cron, destinatarios reales ni Web Push; ninguna campaña puede enviar mensajes. Aplicar primero `supabase/migrations-drafts/communication-campaigns-test.sql`. No introducir datos personales.
+
+## Buzón privado de comunicaciones (TEST)
+Aplicar `supabase/migrations-drafts/communication-client-inbox-test.sql` después de la migración de campañas. Desde Notificaciones, un cliente autenticado puede generar un código de un uso (15 minutos). En Enterprise, registra una simulación inmediata para clientes, pega ese código en su historial y confirma la prueba privada. La campaña solo admite un destino; no hay push, correo, SMS, envíos por segmento ni automatización. RLS limita el buzón al destinatario; el historial muestra depósito, no lectura. Las campañas programadas siguen siendo simulaciones sin envío.

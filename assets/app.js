@@ -578,6 +578,7 @@ function stopNotifications(){
     notificationRun++;if(notificationTimer!==null)clearTimeout(notificationTimer);
     notificationTimer=null;notificationBusy=false;notificationContext=null;notificationAlerts=[];
     const list=el('notificationList');if(list)list.textContent='';
+    if(el('clientInboxPanel')){el('clientInboxPanel').hidden=true;el('clientPairResult').hidden=true;el('clientPairCode').value='';el('clientPair').disabled=false;for(const id of ['clientPairStatus','clientInboxStatus','clientInboxList'])el(id).textContent='';}
     const status=el('notificationStatus');if(status)status.textContent='';
 }
 function clearNotifications(){stopNotifications();stopDeviceAlerts();notificationRead.clear();}
@@ -588,7 +589,7 @@ async function openNotifications(mode='push'){
     stopNotifications();show('notifications',mode);const run=notificationRun;
     el('notificationStatus').textContent='Cargando avisos…';el('refreshNotifications').disabled=true;el('readNotifications').disabled=true;
     try{const context=await identity();if(run!==notificationRun||el('notifications').hidden)return;
-        notificationContext=context;renderDeviceAlertControls();await refreshNotifications();
+        notificationContext=context;el('clientInboxPanel').hidden=context.profile.role!=='customer';renderDeviceAlertControls();await refreshNotifications();
     }catch(e){if(run===notificationRun){el('notificationStatus').textContent='No se pudieron cargar los avisos. Vuelve a tu cuenta.';}}
 }
 async function readNotificationOrders(context){
@@ -626,7 +627,7 @@ async function refreshNotifications(){
     notificationBusy=true;if(notificationTimer!==null)clearTimeout(notificationTimer);notificationTimer=null;
     el('refreshNotifications').disabled=true;
     try{
-        const rows=await readNotificationOrders(context);if(!notificationCurrent(run,context))return;
+        const [rows]=await Promise.all([readNotificationOrders(context),loadClientInbox(run,context)]);if(!notificationCurrent(run,context))return;
         notificationAlerts=AntiGaspiNotifications.orderAlerts(rows,context.profile.role);
         renderNotifications();
         if(deviceAlertsCurrent(deviceAlerts))await checkDeviceOrderAlerts(deviceAlerts,notificationAlerts);
@@ -638,6 +639,27 @@ async function refreshNotifications(){
             notificationTimer=setTimeout(()=>{if(!document.hidden)refreshNotifications();},60000);
         }
     }
+}
+async function loadClientInbox(run,context){
+    if(context.profile.role!=='customer'||!notificationCurrent(run,context))return;
+    try{const r=await db.from('communication_inbox_test').select('campaign_id,title,body,delivered_at').order('delivered_at',{ascending:false}).limit(50);
+        if(!notificationCurrent(run,context))return;if(r.error)throw Error();
+        const list=el('clientInboxList');list.replaceChildren();el('clientInboxStatus').textContent=r.data.length?'Avisos TEST recibidos: '+r.data.length:'No tienes comunicaciones TEST por ahora.';
+        for(const n of r.data){const c=card(list);c.classList.add('notification-card');text(c,'h3',n.title+' · TEST');text(c,'p',n.body);text(c,'p','Recibido en la app: '+date(n.delivered_at),'notification-time');}
+    }catch{if(notificationCurrent(run,context)){el('clientInboxList').replaceChildren();el('clientInboxStatus').textContent='No se pudieron cargar las comunicaciones TEST.';}}
+}
+async function createClientPair(){
+    const context=notificationContext,run=notificationRun;if(!context||context.profile.role!=='customer'||!notificationCurrent(run,context)||el('clientPair').disabled)return;
+    el('clientPair').disabled=true;el('clientPairResult').hidden=true;el('clientPairCode').value='';el('clientPairStatus').textContent='Generando código…';
+    try{const r=await db.rpc('communication_pair_client_test');if(!notificationCurrent(run,context))return;if(r.error||typeof r.data!=='string'||!(/^[0-9a-f-]{36}$/i.test(r.data)))throw Error();
+        el('clientPairCode').value=r.data;el('clientPairResult').hidden=false;el('clientPairStatus').textContent='Código válido por 15 minutos y un único envío TEST.';
+    }catch{if(notificationCurrent(run,context))el('clientPairStatus').textContent='No se pudo generar el código. Comprueba la conexión.';}
+    finally{if(notificationCurrent(run,context))el('clientPair').disabled=false;}
+}
+async function copyClientPair(){
+    const context=notificationContext,run=notificationRun;if(!context||!notificationCurrent(run,context))return;const input=el('clientPairCode');if(!input.value)return;
+    try{await navigator.clipboard.writeText(input.value);if(notificationCurrent(run,context))el('clientPairStatus').textContent='Código copiado. Pégalo en Enterprise.';}
+    catch{if(notificationCurrent(run,context)){input.focus();input.select();el('clientPairStatus').textContent='Selecciona y copia el código manualmente.';}}
 }
 // Device notices are opt-in for the current signed-in session only. No push subscription or GPS is stored.
 let deviceAlerts=null,deviceAlertTimer=null,deviceEnableRun=0,deviceEnableBusy=false;
@@ -737,7 +759,7 @@ function bindNavigation(){
 }
 function init(){
     db=window.supabase.createClient(URL_DB,PUBLIC_KEY);
-    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>{if(photoViewer?.dialog.open){closePhotoViewer(false);return;}restoreNavigation(event.state);});bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('readNotifications').addEventListener('click',markNotificationsRead);el('enableDeviceAlerts').addEventListener('click',enableDeviceAlerts);el('disableDeviceAlerts').addEventListener('click',()=>{stopDeviceAlerts();renderDeviceAlertControls('Avisos desactivados.');});el('testDeviceAlert').addEventListener('click',async()=>{const state=deviceAlerts;if(await sendDeviceNotice(state,'test')&&deviceAlertsCurrent(state))renderDeviceAlertControls('Aviso de prueba enviado al teléfono.');});el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!el('notifications').hidden)refreshNotifications();if(deviceAlertsCurrent(deviceAlerts))void pollDeviceAlerts(deviceAlerts);}});el('cityFilter').addEventListener('input',renderOfferResults);el('radiusFilter').addEventListener('change',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('radiusPanel').hidden=true;el('radiusFilter').value='0';el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);el('saleUnit').addEventListener('change',updateDiscountPreview);
+    AntiGaspiMap.bind();show('home','replace');window.addEventListener('popstate',event=>{if(photoViewer?.dialog.open){closePhotoViewer(false);return;}restoreNavigation(event.state);});bindNavigation();el('refreshNotifications').addEventListener('click',refreshNotifications);el('clientPair').addEventListener('click',createClientPair);el('clientPairCopy').addEventListener('click',copyClientPair);el('readNotifications').addEventListener('click',markNotificationsRead);el('enableDeviceAlerts').addEventListener('click',enableDeviceAlerts);el('disableDeviceAlerts').addEventListener('click',()=>{stopDeviceAlerts();renderDeviceAlertControls('Avisos desactivados.');});el('testDeviceAlert').addEventListener('click',async()=>{const state=deviceAlerts;if(await sendDeviceNotice(state,'test')&&deviceAlertsCurrent(state))renderDeviceAlertControls('Aviso de prueba enviado al teléfono.');});el('refreshOffers').addEventListener('click',loadOffers);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!el('notifications').hidden)refreshNotifications();if(deviceAlertsCurrent(deviceAlerts))void pollDeviceAlerts(deviceAlerts);}});el('cityFilter').addEventListener('input',renderOfferResults);el('radiusFilter').addEventListener('change',renderOfferResults);el('nearbyButton').addEventListener('click',useNearby);el('clearLocation').addEventListener('click',()=>{nearbyPosition=null;nearbyRevision++;el('nearbyButton').disabled=false;el('clearLocation').hidden=true;el('radiusPanel').hidden=true;el('radiusFilter').value='0';el('geoStatus').textContent='Ubicación eliminada de esta sesión.';renderOfferResults();});el('originalPrice').addEventListener('input',updateDiscountPreview);el('salePrice').addEventListener('input',updateDiscountPreview);el('saleUnit').addEventListener('change',updateDiscountPreview);
 bindForm('signupForm',async()=>{const data=result(await db.auth.signUp({email:val('signupEmail'),password:el('signupPassword').value,options:{emailRedirectTo:location.origin+location.pathname.replace(/index\.html$/,''),data:{full_name:val('fullName'),role:val('role')}}}));el('signupForm').reset();if(data.session)await account();else message('Revisa tu correo para confirmar tu cuenta.');});
 bindForm('loginForm',async()=>{result(await db.auth.signInWithPassword({email:val('loginEmail'),password:el('loginPassword').value}));el('loginForm').reset();await account();});
 bindForm('businessForm',async()=>{const {user,revision}=await identity('merchant');assertCurrent(revision,user.id);result(await db.from('businesses').insert({owner_id:user.id,name:val('businessName'),description:val('businessDescription'),address:val('businessAddress'),city:val('businessCity'),is_active:false}));assertCurrent(revision,user.id);el('businessForm').reset();await loadBusinesses();message('Comercio registrado. Pendiente de aprobación.');});

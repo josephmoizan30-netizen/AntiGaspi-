@@ -372,6 +372,10 @@ test('independent enterprise PWA restricts analytics to authorized account and p
  await p.locator('#commTemplate').selectOption('reminder');await p.locator('#commWhen').selectOption('later');
  const future=new Date(Date.now()+86400000);await p.locator('#commDate').fill(future.toISOString().slice(0,16));await p.locator('#commForm button').click();await p.locator('#commConfirm').click();await contains(p,'#commHistory','Programada (TEST)');
  await p.locator('#commHistory').getByRole('button',{name:'Cancelar programación'}).click();await contains(p,'#commHistory','Cancelada');
+ await p.locator('#commTemplate').selectOption('promo');await p.locator('#commForm button').click();await p.locator('#commConfirm').click();
+ await contains(p,'#commHistory','Descubre AntiGaspi');await p.evaluate(()=>{window.__antigaspiFixture.state.pairing='aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb';});
+ const testInput=p.locator('#commHistory input[placeholder="Pega el código TEST"]');await testInput.fill('aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb');
+ await p.locator('#commHistory').getByRole('button',{name:'Enviar a un cliente TEST'}).click();await contains(p,'#commHistory','Depositada en buzón TEST');assert.equal((await state(p)).communication_inbox_test.length,1);
  await home();await open('usuarios');await p.goBack();await p.locator('#view-inicio').waitFor();assert.equal(await visible().count(),1);
  await p.goForward();await p.locator('#view-usuarios').waitFor();
  await p.getByRole('button',{name:'Salir',exact:true}).click();
@@ -416,4 +420,14 @@ test('mobile merchant sale modes and customer kilos reservation/cancellation',as
  let next=await state(p);assert.equal(next.orders[0].sale_unit,'kg');assert.equal(next.orders[0].total_amount,2000);assert.equal(next.offers.find(o=>o.id===kg.id).quantity,8);
  await click(p,'confirmation','Mis pedidos');await contains(p,'#ordersList','Cantidad: 2 kg');await p.locator('#ordersList').getByRole('button',{name:'Cancelar reserva'}).click();await contains(p,'#ordersList','Cancelado');
  next=await state(p);assert.equal(next.offers.find(o=>o.id===kg.id).quantity,10);assert.equal(next.payments.length,0);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
+
+test('client TEST inbox: pairing and private communication displayed without phone push',async t=>{
+ const {page:p,errors,unexpected}=await mobile(t);
+ await login(p,'cliente@example.invalid');await click(p,'dashboard','🔔 Notificaciones');
+ await p.locator('#clientPair').click();await contains(p,'#clientPairStatus','15 minutos');assert.equal(await p.locator('#clientPairCode').inputValue(),'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb');
+ await p.evaluate(()=>{const s=window.__antigaspiFixture.state;s.communication_inbox_test.push({campaign_id:'test',recipient_id:s.user.id,title:'Prueba de lanzamiento',body:'Un solo destinatario',delivered_at:new Date().toISOString()},{campaign_id:'foreign',recipient_id:'other',title:'NO MOSTRAR',body:'Privado',delivered_at:new Date().toISOString()});});
+ await p.locator('#refreshNotifications').click();await contains(p,'#clientInboxList','Prueba de lanzamiento');assert.doesNotMatch(await p.locator('#clientInboxList').textContent(),/NO MOSTRAR/);
+ await click(p,'notifications','← Volver a mi cuenta');await click(p,'dashboard','Cerrar sesión');assert.equal(await p.locator('#clientPairCode').inputValue(),'');assert.equal(await p.locator('#clientInboxList').textContent(),'');
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });

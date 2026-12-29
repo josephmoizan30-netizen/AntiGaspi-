@@ -161,12 +161,28 @@ el('commConfirm').addEventListener('click',async()=>{if(!commActive()||!commDraf
  finally{if(gen===commGeneration){commBusy=false;el('commConfirm').disabled=false;el('commEdit').disabled=false;}}
 });
 async function loadCommunications(){if(!commActive())return;const gen=commGeneration,root=el('commHistory');root.replaceChildren();append(root,'p','Cargando historial…');
- try{const r=await db.from(COMM_TABLE).select('id,audience,title,body,scheduled_at,created_at,cancelled').order('created_at',{ascending:false}).limit(50);
+ try{const r=await db.from(COMM_TABLE).select('id,audience,title,body,scheduled_at,created_at,cancelled,test_delivered_at').order('created_at',{ascending:false}).limit(50);
  if(!commActive()||gen!==commGeneration)return;if(r.error)throw Error();root.replaceChildren();if(!r.data.length){append(root,'p','No hay simulaciones registradas.');return;}
  for(const x of r.data){const future=x.scheduled_at&&new Date(x.scheduled_at).getTime()>Date.now();
- const state=x.cancelled?'Cancelada':future?'Programada (TEST)':x.scheduled_at?'Fecha cumplida (sin envío)':'Simulación registrada (sin envío)';
+ const state=x.test_delivered_at?'Depositada en buzón TEST':x.cancelled?'Cancelada':future?'Programada (TEST)':x.scheduled_at?'Fecha cumplida (sin envío)':'Simulación registrada (sin envío)';
  const n=item(root,x.title,COMM_LABELS[x.audience]+' · '+state);append(n,'p',x.body,'comm-message');append(n,'small','Registro: '+date(x.created_at)+(x.scheduled_at?' · Programada: '+date(x.scheduled_at):''));
+ if(x.test_delivered_at)append(n,'small','Depositada: '+date(x.test_delivered_at)+' · Solo un cliente enlazado');
+ if(x.audience==='customers'&&!x.scheduled_at&&!x.cancelled&&!x.test_delivered_at)attachClientTest(n,x,gen);
  if(future&&!x.cancelled){const b=append(n,'button','Cancelar programación','secondary');b.type='button';b.onclick=async()=>{if(!commActive()||gen!==commGeneration||b.disabled||!confirm('¿Cancelar esta programación TEST?'))return;b.disabled=true;try{const res=await db.from(COMM_TABLE).update({cancelled:true}).eq('id',x.id).select('id');if(!commActive()||gen!==commGeneration)return;if(res.error||res.data?.length!==1)throw Error();commStatus('Programación cancelada.');await loadCommunications();}catch{if(commActive()&&gen===commGeneration){commStatus('No se pudo cancelar. Actualiza el historial.');b.disabled=false;}}};}
  }}catch{if(commActive()&&gen===commGeneration){root.replaceChildren();append(root,'p','Historial no disponible. Comprueba la conexión y vuelve a intentar.');}}
 }
 el('commRefresh').addEventListener('click',loadCommunications);
+
+function attachClientTest(node,campaign,gen){
+ const label=append(node,'label','Código generado en Notificaciones del cliente TEST');
+ const input=document.createElement('input');input.type='text';input.autocomplete='off';input.maxLength=36;input.placeholder='Pega el código TEST';label.append(input);
+ const button=append(node,'button','Enviar a un cliente TEST');button.type='button';button.disabled=true;
+ const valid=()=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.value.trim());
+ input.addEventListener('input',()=>{button.disabled=!valid();});
+ button.onclick=async()=>{if(!commActive()||gen!==commGeneration||button.disabled||!valid())return;
+  if(!confirm('¿Depositar este mensaje en el buzón del único cliente que generó el código? TEST, sin notificación colectiva ni push.'))return;
+  button.disabled=true;input.disabled=true;try{const r=await db.rpc('communication_deliver_client_test',{p_campaign:campaign.id,p_code:input.value.trim()});if(!commActive()||gen!==commGeneration)return;if(r.error||r.data!==true)throw Error();
+  input.value='';commStatus('Aviso depositado en el buzón del cliente TEST.');await loadCommunications();
+  }catch{if(commActive()&&gen===commGeneration){commStatus('No se pudo confirmar el envío TEST. Comprueba el código, su vencimiento y el historial.');button.disabled=!valid();input.disabled=false;}}
+ };
+}

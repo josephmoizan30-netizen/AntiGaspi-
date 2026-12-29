@@ -2,7 +2,7 @@
 (() => {
   const ids = { customer:'10000000-0000-4000-8000-000000000001', merchant:'10000000-0000-4000-8000-000000000002', business:'20000000-0000-4000-8000-000000000001', offer:'30000000-0000-4000-8000-000000000001', order:'40000000-0000-4000-8000-000000000001', payment:'50000000-0000-4000-8000-000000000001' };
   const now = Date.now();
-  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',latitude:-33.45,longitude:-70.66,is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,created_at:new Date(now-3600000).toISOString(),pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], communication_campaigns_test:[], calls:[] };
+  const state = { user:null, accounts:[], businesses:[{id:ids.business,owner_id:ids.merchant,name:'Panaderia ficticia',description:'TEST',address:'Calle ficticia',city:'Santiago',latitude:-33.45,longitude:-70.66,is_active:true}], offers:[{id:ids.offer,business_id:ids.business,title:'Pack ficticio',description:'Solo prueba',original_price:10000,sale_price:3000,quantity:5,is_active:true,created_at:new Date(now-3600000).toISOString(),pickup_start:new Date(now+3600000).toISOString(),pickup_end:new Date(now+7200000).toISOString()}], orders:[], payments:[], communication_campaigns_test:[], communication_inbox_test:[], pairing:null, calls:[] };
   const profiles = [{id:ids.customer,full_name:'Cliente TEST',role:'customer',email:'cliente@example.invalid'},{id:ids.merchant,full_name:'Comerciante TEST',role:'merchant',email:'comerciante@example.invalid'}];
   const result = (data,error=null) => ({data,error});
   const error = () => result(null,{message:'Mock operation denied'});
@@ -16,6 +16,7 @@
       then(resolve,reject){return Promise.resolve().then(()=>{
         state.calls.push({table,op});
         let rows=lookup(table);
+        if(table==='communication_inbox_test'){if(op!=='select')return error();return result(rows.filter(r=>r.recipient_id===state.user?.id));}
         if(table==='communication_campaigns_test'){
           if(state.user?.id!==ids.merchant)return error();
           if(op==='insert'){if(rows.some(x=>x.id===payload.id))return error();rows.push({...payload,created_at:new Date().toISOString(),scheduled_at:payload.scheduled_local?new Date(payload.scheduled_local).toISOString():null,cancelled:false});return result(null);}
@@ -52,6 +53,8 @@
   },storage:{from(bucket){const files=state.photos||(state.photos={});return {async upload(path,blob){if(bucket!=='offer-photos-test'||state.user?.id!==ids.merchant||blob.type!=='image/jpeg'||blob.size>262144)return error();files[path]=blob.size;return result({path});},async remove(paths){if(state.user?.id!==ids.merchant)return error();paths.forEach(path=>delete files[path]);return result([]);},async createSignedUrl(path){return files[path]?result({signedUrl:'https://umubnryqnnsdifmhyjxu.supabase.co/storage/v1/object/sign/offer-photos-test/'+path+'?token=mock'}):error();}};}},from:query,async rpc(name,args){
     state.calls.push({rpc:name,args});
     if(name==='antigaspi_install_confirmation'&&state.user&&typeof args?.p_confirm==='boolean'){state.installConfirmed=args.p_confirm;return result(args.p_confirm);}
+    if(name==='communication_pair_client_test'){if(state.user?.id!==ids.customer)return error();state.pairing='aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb';return result(state.pairing);}
+    if(name==='communication_deliver_client_test'){const c=state.communication_campaigns_test.find(x=>x.id===args.p_campaign);if(state.user?.id!==ids.merchant||!c||c.audience!=='customers'||c.scheduled_at||c.cancelled||c.test_delivered_at||args.p_code!==state.pairing)return error();c.test_delivered_at=new Date().toISOString();state.communication_inbox_test.push({campaign_id:c.id,recipient_id:ids.customer,title:c.title,body:c.body,delivered_at:c.test_delivered_at});state.pairing=null;return result(true);}
     if(name==='enterprise_admin_access')return result(state.user?.id===ids.merchant);
     if(name==='enterprise_admin_report'&&state.user?.id===ids.merchant)return result({mode:'TEST',started_at:new Date().toISOString(),totals:{gross:9000,commission:1350,merchant:7650,sales:1,refunds:0},entries:[],count:0,businesses:[],settlements:[]});
     if(name==='enterprise_admin_analytics'&&state.user?.id===ids.merchant)return result({mode:'TEST',accounts:{total:2,customers:1,merchants:1},registrations:{total:2,customers:1,merchants:1},installations:{total:1,customers:1,merchants:0,period:1},active_customers:1,businesses:{active:1,inactive:0},daily:[{day:'2026-12-21',customers:1,merchants:1}],cities:[{city:'Santiago',sales:1,gross:9000}]});

@@ -1,0 +1,5 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const sql=fs.readFileSync('supabase/migrations-drafts/communication-client-inbox-test.sql','utf8'),app=fs.readFileSync('assets/app.js','utf8'),admin=fs.readFileSync('assets/enterprise.js','utf8');
+test('one opted-in client, private inbox, no mass or scheduled delivery',()=>{assert.match(sql,/recipient_id=\(select auth.uid\(\)\)/);assert.match(sql,/campaign_id uuid primary key/);assert.match(sql,/expires_at>now\(\) for update/);assert.match(sql,/delete from antigaspi_comm_private\.pairings/);assert.match(sql,/audience='customers' and scheduled_at is null/);assert.match(sql,/not public.enterprise_admin_access\(\)/);assert.match(sql,/security invoker set search_path/);assert.doesNotMatch(sql,/cron\.|net\./);});
+test('public view and administrator confirm only private TEST copy',()=>{assert.match(app,/communication_pair_client_test/);assert.match(app,/communication_inbox_test/);assert.match(app,/notificationCurrent\(run,context\)/);assert.match(admin,/communication_deliver_client_test/);assert.match(admin,/Depositada en buzón TEST/);});
